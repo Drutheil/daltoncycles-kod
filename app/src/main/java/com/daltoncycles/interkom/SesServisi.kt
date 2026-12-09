@@ -1,0 +1,1613 @@
+package com.daltoncycles.interkom
+
+import android.app.Notification
+import android.app.NotificationChannel
+import androidx.core.content.ContextCompat
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import io.livekit.android.LiveKit
+import io.livekit.android.events.DisconnectReason
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.room.Room
+import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.participant.ParticipantTrackPermission
+import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.DataPublishReliability
+import io.livekit.android.room.track.Track
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import livekit.org.webrtc.RTCStatsReport
+
+data class Kisi(
+    val ad: String,
+    val konusuyor: Boolean,
+    val ben: Boolean,
+    val kimlik: String = "",
+    val yonetici: Boolean = false,
+    val sesKapali: Boolean = false,
+    val yetkili: Boolean = false,
+)
+
+/** Haritada gorunen bir kisinin son konumu. */
+data class Konum(val ad: String, val nokta: Nokta, val hiz: Float, val zaman: Long)
+
+/** Kendi kaza geri sayimim. gonderildi=true ise gruba haber gitti. */
+data class KazaDurumu(val kalan: Int, val gonderildi: Boolean, val prova: Boolean = false, val yardim: Boolean = false)
+
+/** Gruptan birinin kaza uyarisi. */
+data class AcilDurum(val ad: String, val nokta: Nokta?, val zaman: Long, val prova: Boolean = false, val yardim: Boolean = false)
+
+data class Durum(
+    val acik: Boolean = false,
+    val bagli: Boolean = false,
+    val mesaj: String = "Bağlı değil",
+    val sessiz: Boolean = false,
+    val aramada: Boolean = false,
+    val kisiler: List<Kisi> = emptyList(),
+    val yonetici: Boolean = false,
+    /** Yoneticinin susturma/cikarma yetkisi verdigi uye. */
+    val yetkili: Boolean = false,
+    /** Ornek: "UDP · 45 ms". Bos ise henuz olculmedi. */
+    val baglanti: String = "",
+    /** Yonetici isleminin sonucu gibi kisa bilgi. */
+    val bilgi: String = "",
+) {
+    val yonetebilir get() = yonetici || yetkili
+}
+
+/** Ekran kapaliyken de konusma surer. Baglanti koparsa yeniden dener. */
+class SesServisi : Service() {
+    // Yakalanmayan bir ses hatasi uygulamayi cokertmesin, kayda dussun.
+    private val kapsam = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main +
+            CoroutineExceptionHandler { _, e -> Log.e("Daltoncycles", "ses hatasi", e) },
+    )
+    private var mikrofonIsi: Job? = null
+    private var is_: Job? = null
+    private var bildirimIsi: Job? = null
+    private var oda: Room? = null
+    private var giris: Giris? = null
+    private var benimAdim = ""
+    private var sunucuAdresi = ""
+    private var kilit: PowerManager.WakeLock? = null
+    private var konusma: TextToSpeech? = null
+    private var konusmaHazir = false
+    private var bilinen: Map<String, String>? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        LiveKit.loggingLevel = io.livekit.android.util.LoggingLevel.INFO
+        konusma = TextToSpeech(this) { durumu ->
+            val k = konusma
+            if (durumu == TextToSpeech.SUCCESS && k != null) {
+                k.language = Locale("tr", "TR")
+                // Arama sesi gibi calsin: interkom kulakligindan duyulur.
+                k.setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+                )
+                konusmaHazir = true
+                Log.i("Daltoncycles", "anons sesi hazir")
+            } else {
+                Log.i("Daltoncycles", "anons sesi yok")
+            }
+        }
+    }
+
+    // ---------- Olay sesleri: kullanicinin dosyasi ya da sesli okuma ----------
+
+    private sealed class Calinacak {
+        class Dosya(val yol: String, val olay: String) : Calinacak()
+        class Soz(val metin: String) : Calinacak()
+    }
+
+    private val calmaSirasi = kotlinx.coroutines.channels.Channel<Calinacak>(16)
+    private var calici: Job? = null
+
+    private fun cal(olay: Sesler.Olay, metin: String, isim: String? = null) {
+        if (durum.value.aramada) return
+        val f = Sesler.dosya(this, olay)
+        if (f == null) return anons(metin)
+        if (calici?.isActive != true) calici = kapsam.launch { for (c in calmaSirasi) oynat(c) }
+        calmaSirasi.trySend(Calinacak.Dosya(f.path, olay.name))
+        if (isim != null) calmaSirasi.trySend(Calinacak.Soz(isim))
+    }
+
+    private suspend fun oynat(c: Calinacak) {
+        when (c) {
+            is Calinacak.Soz -> {
+                anons(c.metin)
+                delay(600L + 70L * c.metin.length)
+            }
+            is Calinacak.Dosya -> {
+                val m = android.media.MediaPlayer()
+                try {
+                    m.setAudioAttributes(
+                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                    )
+                    m.setDataSource(c.yol)
+                    m.prepare()
+                    val bitti = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    m.setOnCompletionListener { bitti.complete(Unit) }
+                    m.start()
+                    Log.i("Daltoncycles", "ses çaldı: ${c.olay}")
+                    // Uzun dosyalar 15 saniyede kesilir.
+                    withTimeoutOrNull(15_000) { bitti.await() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("Daltoncycles", "ses çalınamadı: ${c.olay}", e)
+                } finally {
+                    try { m.release() } catch (e: Exception) { }
+                }
+            }
+        }
+    }
+
+    private fun anons(metin: String) {
+        Log.i("Daltoncycles", "anons: $metin")
+        synchronized(anonsKaydi) { anonsKaydi.add(metin); if (anonsKaydi.size > 50) anonsKaydi.removeAt(0) }
+        if (konusmaHazir && !durum.value.aramada) konusma?.speak(metin, TextToSpeech.QUEUE_ADD, null, "k")
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            BAGLAN -> {
+                onPlanaAl()
+                baslat(intent.getStringExtra("kod").orEmpty(), intent.getStringExtra("ad").orEmpty())
+            }
+            SESSIZ -> sessizDegistir()
+            KAZA_IPTAL -> kazaIptal()
+            KAZA_PROVA -> kazaBasla("prova", prova = true)
+            ACIL_YARDIM -> yardimIste()
+            CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
+            HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
+            HIZLI_SEC -> hizliSec()
+            HIZLI_GONDER -> hizliGonder(seciliMesaj)
+            YONET -> yonet(intent.getStringExtra("islem").orEmpty(), intent.getStringExtra("kimlik").orEmpty())
+            FISILDA -> fisildaBasla(intent.getStringExtra("kimlik").orEmpty())
+            FISILTI_BITIR -> fisildaBitir(duyur = true)
+            else -> bitir()
+        }
+        return START_NOT_STICKY
+    }
+
+    // ---------- Bildirim (kilit ekraninda da gorunur) ----------
+
+    private fun pi(eylem: String, no: Int) = PendingIntent.getService(
+        this, no, Intent(this, SesServisi::class.java).setAction(eylem),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun bildirimMetni(d: Durum): Pair<String, String> {
+        val baslik = if (d.bagli) "Daltoncycles · ${d.kisiler.size} kişi" else "Daltoncycles"
+        val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben }
+        val metin = when {
+            !d.bagli -> d.mesaj
+            d.aramada -> "Telefon araması var, mikrofon beklemede"
+            konusan != null -> "${konusan.ad} konuşuyor"
+            d.sessiz -> "Mikrofonun kapalı, sadece dinliyorsun"
+            else -> "Mikrofonun açık"
+        }
+        return baslik to metin
+    }
+
+    private val logo by lazy {
+        androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ikon)!!.let {
+            val b = android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            it.setBounds(0, 0, 128, 128)
+            it.draw(c)
+            b
+        }
+    }
+
+    private fun bildirim(d: Durum): Notification {
+        val (baslik, metin) = bildirimMetni(d)
+        val ac = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val b = Notification.Builder(this, "ses")
+            .setSmallIcon(R.drawable.i_bildirim)
+            .setLargeIcon(logo)
+            .setContentTitle(baslik)
+            .setContentText(metin)
+            .setContentIntent(ac)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setColor(0xFFFFC93C.toInt())
+        if (d.acik) {
+            b.addAction(Notification.Action.Builder(null, if (d.sessiz) "Mikrofonu aç" else "Mikrofonu kapat", pi(SESSIZ, 1)).build())
+            b.addAction(Notification.Action.Builder(null, "Ayrıl", pi(AYRIL, 2)).build())
+        }
+        return b.build()
+    }
+
+    private fun onPlanaAl() {
+        val yonetici = getSystemService(NotificationManager::class.java)
+        yonetici.createNotificationChannel(
+            NotificationChannel("ses", "Sohbet", NotificationManager.IMPORTANCE_LOW).apply {
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        var tur = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        // Konum paylasiliyorsa servis konum turunu da tasir (ekran kapaliyken de calissin).
+        if (Build.VERSION.SDK_INT >= 30 && KonumTakip.izinVar(this) && !yolcuMu()) tur = tur or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        ServiceCompat.startForeground(this, 1, bildirim(durum.value.copy(acik = true, mesaj = "Bağlanıyor…")), tur)
+        if (kilit == null) {
+            kilit = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "daltoncycles:ses").apply { acquire(12 * 60 * 60 * 1000L) }
+        }
+        if (bildirimIsi?.isActive != true) {
+            bildirimIsi = kapsam.launch {
+                var son: Triple<String, String, Boolean>? = null
+                while (true) {
+                    val d = durum.value
+                    val (b, m) = bildirimMetni(d)
+                    val yeni = Triple(b, m, d.sessiz)
+                    if (d.acik && yeni != son) {
+                        son = yeni
+                        yonetici.notify(1, bildirim(d))
+                    }
+                    delay(700)
+                }
+            }
+        }
+    }
+
+    // ---------- Baglanti ----------
+
+    private fun baslat(kod: String, ad: String) {
+        if (is_?.isActive == true) return
+        val g = Giris.coz(kod) ?: return bitir()
+        giris = g
+        benimAdim = if (g is Giris.Uye) g.ad else ad
+        val kimlik = if (g is Giris.Yonetici) "y-" + UUID.randomUUID().toString().take(8) else ""
+        durum.value = Durum(
+            acik = true, mesaj = "Bağlanıyor…",
+            yonetici = g is Giris.Yonetici, yetkili = g is Giris.Uye && g.yetkili,
+        )
+        yasaklandi = false
+        kazaIsi?.cancel()
+        kazaIsi = kapsam.launch { kazaIzle() }
+        yolIsleri.forEach { it.cancel() }
+        yolIsleri = listOf(
+            kapsam.launch { YolIzleyici(applicationContext, ::anons) { durum.value.bagli }.calis() },
+            kapsam.launch { aileIzle() },
+            // Mikrofon acilirken baska servis baslatmak WebRTC kayit is parcacigini dusurebiliyor
+            kapsam.launch { delay(7000); medyaOturumu() },
+        )
+        tetikle = { kazaBasla("test") }
+        testVeri = { k, a, m -> veriIsle(k, a, m.toByteArray(), ACIL_KONUSU) }
+        testHizli = { k, a, m -> veriIsle(k, a, m.toByteArray(), HIZLI_KONUSU) }
+        testCekmedi = { cekmedi(); cekmeyenPaylas() }
+        is_ = kapsam.launch {
+            // Yeni davet kodu (12 saat, tek kullanimlik): ilk girişte sunucuda kisiye ozel kalici jetonla degistirilir.
+            var takasli: String? = null
+            if (g is Giris.Uye && Jeton.davetMi(g.jeton)) {
+                durum.value = durum.value.copy(mesaj = "Davet kodu doğrulanıyor…")
+                val taban = Aile.taban(Adres.etkin(applicationContext, g.sunucu))
+                val s = withContext(Dispatchers.IO) { DavetTakas.takas(taban, g.jeton) }
+                if (s.jeton == null) {
+                    Log.w("Daltoncycles", "davet reddedildi: ${s.hata}")
+                    bitir()
+                    durum.value = Durum(bilgi = s.hata ?: "Davet kodu doğrulanamadı")
+                    return@launch
+                }
+                takasli = s.jeton
+                val yeniKod = Giris.Uye(g.sunucu, s.jeton).kod()
+                getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().putString("davet", yeniKod).apply()
+                giris = Giris.Uye(g.sunucu, s.jeton)
+                Log.i("Daltoncycles", "davet kodu kullanıldı, kalıcı giriş alındı")
+            }
+            while (true) {
+                // Onceki oturumun kapanisi bitsin; onun "koptu" olayi yeni oturuma karismasin.
+                kapanis?.join()
+                val yeni = tekOda ?: odaKur().also {
+                    // Sunucuya istatistik gonderimi kapali: kapanirken kapanmis veri
+                    // kanalina yazmaya calisip WebRTC icinde cokmeye yol aciyordu.
+                    it.enableMetrics = false
+                    tekOda = it
+                }
+                oda = yeni
+                val bitti = MutableStateFlow(false)
+                var atildi: String? = null
+                val dinleyici = launch {
+                    yeni.events.collect { olay ->
+                        if (olay is RoomEvent.Disconnected) {
+                            Log.i("Daltoncycles", "koptu: ${olay.reason}")
+                            atildi = if (yasaklandi) "Yönetici seni gruptan yasakladı" else when (olay.reason) {
+                                DisconnectReason.PARTICIPANT_REMOVED -> "Yönetici seni odadan çıkardı"
+                                DisconnectReason.DUPLICATE_IDENTITY -> "Bu davetle başka bir telefondan girildi"
+                                DisconnectReason.ROOM_DELETED -> "Yönetici odayı sıfırladı"
+                                else -> null
+                            }
+                            bitti.value = true
+                        }
+                        if (olay is RoomEvent.RoomMetadataChanged) rotaAl(olay.newMetadata)
+                        if (olay is RoomEvent.DataReceived && olay.topic in listOf(KONUM_KONUSU, ACIL_KONUSU, HIZLI_KONUSU)) {
+                            veriIsle(
+                                olay.participantIdentity.ifEmpty { olay.participant?.identity?.value.orEmpty() },
+                                olay.participant?.name ?: "Biri", olay.data, olay.topic,
+                            )
+                        }
+                        if (olay is RoomEvent.Reconnecting) {
+                            durum.value = durum.value.copy(bagli = false, mesaj = "Çekim zayıf, yeniden bağlanıyor…")
+                            cal(Sesler.Olay.KOPTU, "Bağlantı zayıf")
+                            cekmedi()
+                        }
+                        if (olay is RoomEvent.Reconnected) {
+                            durum.value = durum.value.copy(bagli = true, mesaj = "Bağlandı")
+                            cal(Sesler.Olay.GERI_GELDI, "Bağlantı geri geldi")
+                            fisiltiUygula(yeni)
+                            cekmeyenPaylas()
+                        }
+                        yenile(yeni)
+                    }
+                }
+                var yan: List<Job> = emptyList()
+                gurultuAyarla(applicationContext)
+                // Sunucu tasindiysa yeni adresi depodan ogren.
+                withContext(Dispatchers.IO) { Adres.yenile(applicationContext) }
+                val adres = Adres.etkin(applicationContext, g.sunucu)
+                sunucuAdresi = adres
+                try {
+                    val jeton = when (g) {
+                        is Giris.Yonetici -> g.jeton(ad, kimlik)
+                        is Giris.Uye -> takasli ?: g.jeton
+                    }
+                    // Takilan baglanti denemesi sonsuza kadar beklemesin.
+                    withTimeoutOrNull(20_000) { yeni.connect(adres, jeton, baglantiAyari()); true } ?: throw Exception("baglanti zaman asimi")
+                    baglandi = System.currentTimeMillis()
+                    uygulanan = null
+                    mikUygula(yeni, !durum.value.sessiz)
+                    durum.value = durum.value.copy(bagli = true, mesaj = "Bağlandı")
+                    yenile(yeni)
+                    val digerleri = yeni.remoteParticipants.size
+                    cal(Sesler.Olay.BAGLANDIN, if (digerleri == 0) "Odaya bağlandın, odada senden başka kimse yok" else "Odaya bağlandın, odada ${digerleri + 1} kişi var")
+                    rotaAl(yeni.metadata)
+                    if (durum.value.yonetebilir) odaGeriYukle()
+                    yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { sesDengele(yeni) })
+                    cekmeyenPaylas()
+                    aramaIzle(yeni, bitti)
+                    if (atildi == null) cekmedi()
+                    fisildaBitir(duyur = false)
+                    durum.value = durum.value.copy(
+                        bagli = false, mesaj = "Bağlantı koptu, tekrar deneniyor…", kisiler = emptyList(), baglanti = "",
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("Daltoncycles", "baglanti hatasi", e)
+                    if (System.currentTimeMillis() - baglandi < 15 * 60_000L) cekmedi()
+                    val reddedildi = e.toString().contains("401") || e.toString().contains("unauthorized", true)
+                    durum.value = durum.value.copy(
+                        bagli = false,
+                        mesaj = if (reddedildi) "Davet kodu geçersiz, yöneticiden yenisini iste"
+                        else "Sunucuya ulaşılamıyor, tekrar deneniyor…",
+                        kisiler = emptyList(),
+                        baglanti = "",
+                    )
+                }
+                yan.forEach { it.cancel() }
+                seviye.value = 0f
+                dinleyici.cancel()
+                kapat()
+                // Cikarildiysa ya da ayni davet baska telefonda acildiysa tekrar girme.
+                val neden = atildi
+                if (neden != null) {
+                    durum.value = Durum(bilgi = neden)
+                    bildirimIsi?.cancel()
+                    stopSelf()
+                    return@launch
+                }
+                delay(3000)
+            }
+        }
+    }
+
+    /**
+     * Oda bir kez kurulur. Guclu filtre aciksa telefonun kendi gurultu engelleyicisi yerine
+     * WebRTC'ninki kullanilir (bu ayar uygulama yeniden acilinca gecerli olur).
+     */
+    private fun odaKur(): Room {
+        gurultuAyarla(applicationContext)
+        val guclu = applicationContext.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(GUCLU_FILTRE, true)
+        return LiveKit.create(
+            applicationContext,
+            overrides = io.livekit.android.LiveKitOverrides(
+                audioOptions = io.livekit.android.AudioOptions(
+                    javaAudioDeviceModuleCustomizer = { b ->
+                        if (guclu) b.setUseHardwareNoiseSuppressor(false)
+                        // Dusuk gecikmeli ses cikisi (destekleyen telefonlarda)
+                        b.setUseLowLatency(true)
+                    },
+                    audioProcessorOptions = if (isleyiciKapali) null else io.livekit.android.audio.AudioProcessorOptions(capturePostProcessor = gurultu),
+                ),
+            ),
+        )
+    }
+
+    /**
+     * Gelen ses tamponu en fazla ~0,5 sn birikebilsin (varsayilan 4 sn'ye kadar buyuyebiliyor),
+     * biriktiginde de hizlica erisin: ag dalgalaninca gecikme kalici olarak artmasin.
+     */
+    private fun baglantiAyari() = io.livekit.android.ConnectOptions(
+        rtcConfig = livekit.org.webrtc.PeerConnection.RTCConfiguration(emptyList()).apply {
+            audioJitterBufferMaxPackets = 25
+            audioJitterBufferFastAccelerate = true
+        },
+    )
+
+    /** Konusanin ses seviyesi (gosterge ignesi icin). */
+    private suspend fun seviyeIzle(o: Room) {
+        while (true) {
+            val hepsi = listOf(o.localParticipant) + o.remoteParticipants.values
+            val en = hepsi.filter { it.isSpeaking }.maxOfOrNull { it.audioLevel } ?: 0f
+            seviye.value = en.coerceIn(0f, 1f)
+            delay(100)
+        }
+    }
+
+    private suspend fun rapor(o: Room, abone: Boolean): RTCStatsReport? = withTimeoutOrNull(3000) {
+        suspendCancellableCoroutine { s ->
+            val cb = livekit.org.webrtc.RTCStatsCollectorCallback { r -> if (s.isActive) s.resumeWith(Result.success(r)) }
+            if (abone) o.getSubscriberRTCStats(cb) else o.getPublisherRTCStats(cb)
+        }
+    }
+
+    /** Sesin hangi yoldan (UDP / TCP / aktarma) gittigini ve gidip gelme suresini olcer. */
+    private suspend fun baglantiOlc(o: Room) {
+        delay(1500)
+        while (true) {
+            val sonuc = withContext(Dispatchers.IO) {
+                try {
+                    val raporlar = listOf(false, true).map { r -> rapor(o, r)?.statsMap?.mapValues { (_, s) -> s.type to s.members } }
+                    val yol = raporlar.firstNotNullOfOrNull { it?.let { m -> Istatistik.ozet(m) } }
+                    val tampon = raporlar[1]?.let { Istatistik.tampon(it) }
+                    if (yol != null && tampon != null) "$yol · tampon $tampon ms" else yol
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (sonuc != null && sonuc != durum.value.baglanti) {
+                durum.value = durum.value.copy(baglanti = sonuc)
+                Log.i("Daltoncycles", "baglanti: $sonuc")
+            }
+            delay(3000)
+        }
+    }
+
+    // ---------- Harita: rota ve konumlar ----------
+
+    private fun rotaAl(bilgi: String?) {
+        val o = OdaBilgisi.coz(bilgi)
+        odaBilgisi.value = o
+        val r = o.rota
+        rota.value = r
+        val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        if (r == null && o.yasakVar) {
+            // Rota bilerek bitirildi: oda bosalinca geri yuklenmesin
+            k.edit().remove(SON_ROTA).apply()
+        }
+        if (r != null) {
+            k.edit().putString(SON_ROTA, Rota.jsonla(r)).apply()
+            RotaDefteri.degistir(applicationContext) { it.ekle(r, r.zaman.takeIf { z -> z > 0 } ?: System.currentTimeMillis()) }
+            Log.i("Daltoncycles", "rota alındı: ${r.ad} ${r.duraklar.size} durak ${r.cizgi.size} nokta")
+        }
+        if (o.yasakVar && durum.value.yonetebilir) {
+            k.edit().putString(SON_YASAK, org.json.JSONObject(o.yasak).toString()).apply()
+        }
+        yasakKontrol(o)
+    }
+
+    /** Yonetici/yetkili telefonu: odada yasakli biri varsa cikarir (en fazla 3 sn'de bir dener). */
+    private fun yasakliCikar(kimlikler: Collection<String>) {
+        if (!durum.value.yonetebilir) return
+        val yasak = odaBilgisi.value.yasak
+        val zaman = System.currentTimeMillis()
+        for (kimlik in kimlikler.filter { it in yasak }) {
+            if (zaman - (yasakCikarilan[kimlik] ?: 0L) < 3000) continue
+            yasakCikarilan[kimlik] = zaman
+            Log.i("Daltoncycles", "yasaklı odada, çıkarılıyor: $kimlik")
+            yonet(CIKAR, kimlik, sessizce = true)
+        }
+    }
+
+    private suspend fun yasakBekcisi(o: Room) {
+        while (true) {
+            delay(3000)
+            yasakliCikar(o.remoteParticipants.values.mapNotNull { it.identity?.value })
+        }
+    }
+
+    @Volatile private var yasaklandi = false
+    private val yasakCikarilan = HashMap<String, Long>()
+
+    /** Yasakliysam odadan kendim cikarim; yonetici telefonu da yasakliyi gorunce cikarir (yenile). */
+    private fun yasakKontrol(o: OdaBilgisi) {
+        val ben = oda?.localParticipant?.identity?.value.orEmpty()
+        if (ben.isEmpty() || giris is Giris.Yonetici) return
+        val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        val kayitli = k.getString(YASAKLI, null) == ben
+        val yasakli = ben in o.yasak || (!o.yasakVar && kayitli)
+        if (yasakli) {
+            Log.i("Daltoncycles", "yasaklı: odadan çıkılıyor")
+            k.edit().putString(YASAKLI, ben).apply()
+            yasaklandi = true
+            kapsam.launch { try { oda?.disconnect() } catch (e: Exception) { } }
+        } else if (kayitli && o.yasakVar) {
+            k.edit().remove(YASAKLI).apply()
+            Log.i("Daltoncycles", "yasak kaldırılmış")
+        }
+    }
+
+    /**
+     * Oda bos acilinca (herkes cikinca bilgi silinir) yonetici telefonu son bildiklerini geri yazar:
+     * liderin 24 saatten yeni rotasi ve yasak listesi.
+     */
+    private fun odaGeriYukle() {
+        val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        val simdiki = odaBilgisi.value
+        var yeni = simdiki
+        val son = Rota.jsondan(k.getString(SON_ROTA, null))
+        if (simdiki.rota == null && son != null && son.liderAd == benimAdim && System.currentTimeMillis() - son.zaman < 24 * 3600_000L) {
+            yeni = yeni.copy(rota = son)
+        }
+        val yasak = k.getString(SON_YASAK, null)?.let { s ->
+            try { org.json.JSONObject(s).let { j -> j.keys().asSequence().associateWith { j.optString(it) } } } catch (e: Exception) { null }
+        }
+        if (!simdiki.yasakVar && yasak != null) yeni = yeni.copy(yasak = yasak, yasakVar = true)
+        if (yeni == simdiki) return
+        kapsam.launch {
+            val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(applicationContext) { yeni } }
+            Log.i("Daltoncycles", "oda bilgisi geri yüklendi: ${hata ?: "tamam"}")
+        }
+    }
+
+    private fun veriIsle(kimlik: String, ad: String, veri: ByteArray, konu: String? = KONUM_KONUSU) {
+        if (kimlik.isEmpty()) return
+        try {
+            val j = org.json.JSONObject(String(veri))
+            if (konu == ACIL_KONUSU) return acilIsle(kimlik, j)
+            if (konu == HIZLI_KONUSU) return hizliIsle(ad, j)
+            when (j.optString("t")) {
+                "k" -> konumlar.value = konumlar.value + (kimlik to Konum(
+                    ad, Nokta(j.getDouble("a"), j.getDouble("o")), j.optDouble("h", 0.0).toFloat(), System.currentTimeMillis(),
+                ))
+                "g" -> konumlar.value = konumlar.value - kimlik
+            }
+        } catch (e: Exception) {
+            Log.w("Daltoncycles", "bozuk konum mesajı")
+        }
+    }
+
+    // ---------- Hizli mesajlar ve geride kalma ----------
+
+    private var seciliMesaj = -1
+
+    private fun hizliSec() {
+        val ilk = seciliMesaj < 0
+        seciliMesaj = (seciliMesaj + 1) % HizliMesaj.liste.size
+        anons(HizliMesaj.liste[seciliMesaj] + if (ilk) ". Göndermek için geri tuşuna bas" else "")
+    }
+
+    private fun yayinla(veri: String, guvenilir: Boolean = true): Boolean {
+        val o = oda ?: return false
+        if (!durum.value.bagli) return false
+        kapsam.launch {
+            try {
+                o.localParticipant.publishData(
+                    veri.toByteArray(), if (guvenilir) DataPublishReliability.RELIABLE else DataPublishReliability.LOSSY, HIZLI_KONUSU,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Daltoncycles", "mesaj gönderilemedi: $e")
+            }
+        }
+        return true
+    }
+
+    private fun hizliGonder(i: Int) {
+        val metin = HizliMesaj.liste.getOrNull(i) ?: return anons("Önce ileri tuşuyla bir mesaj seç")
+        if (!yayinla(HizliMesaj.json(i))) return anons("Sohbete bağlı değilsin")
+        Log.i("Daltoncycles", "hızlı mesaj gönderildi: $metin")
+        anons("Gönderildi: $metin")
+    }
+
+    private fun benLider(): Boolean {
+        val r = rota.value
+        return if (r != null) r.liderAd == benimAdim else giris is Giris.Yonetici
+    }
+
+    private fun gerideBak(o: Room, n: Nokta, gk: GerideKontrol) {
+        if (benLider()) return
+        val r = rota.value
+        val lider = durum.value.kisiler.firstOrNull { !it.ben && if (r != null) it.ad == r.liderAd else it.yonetici } ?: return
+        val lk = konumlar.value[lider.kimlik]?.takeIf { System.currentTimeMillis() - it.zaman < 60_000 }
+        val m = lk?.let { Rota.mesafe(n, it.nokta) }
+        when (gk.guncelle(m, System.currentTimeMillis())) {
+            GerideKontrol.Olay.GERIDE -> {
+                Log.i("Daltoncycles", "geride kaldım: ${m!!.toInt()} m")
+                anons("Liderden ${Rota.mesafeMetni(m)} uzaklaştın")
+                yayinla(org.json.JSONObject().put("t", "geride").put("m", m).toString())
+            }
+            GerideKontrol.Olay.YETISTI -> {
+                anons("Gruba yetiştin")
+                yayinla(org.json.JSONObject().put("t", "yetisti").toString())
+            }
+            null -> {}
+        }
+    }
+
+    private fun hizliIsle(ad: String, j: org.json.JSONObject) {
+        when (j.optString("t")) {
+            "m" -> HizliMesaj.liste.getOrNull(j.optInt("i", -1))?.let {
+                titret()
+                anons("$ad: $it")
+                saatBildirim(ad, it)
+            }
+            "geride" -> if (benLider()) {
+                anons("$ad ${Rota.mesafeMetni(j.optDouble("m"))} geride kaldı")
+                saatBildirim("$ad geride kaldı", Rota.mesafeMetni(j.optDouble("m")) + " geride")
+            }
+            "cz" -> CekmeyenYerler.mesajdan(j).forEach { YolIzleyici.cekmeyenEkle(applicationContext, it) }
+            "fis" -> if (j.optInt("a") == 1) {
+                fisildayan.value = ad
+                anons("$ad sana fısıldıyor, sadece sen duyuyorsun")
+            } else if (fisildayan.value == ad) {
+                fisildayan.value = null
+            }
+            "yetisti" -> if (benLider()) anons("$ad gruba yetişti")
+        }
+    }
+
+    // ---------- Yol: cekmeyen yerler, aile linki, akilli saat ----------
+
+    private var yolIsleri: List<Job> = emptyList()
+    /** Koptugum ve henuz gruba bildirmedigim yerler. */
+    private val bekleyenCekmeyen = ArrayList<Nokta>()
+
+    /** Baglanti koptu: bulundugum yeri cekmeyen yer olarak kaydet. */
+    private fun cekmedi() {
+        if (!KonumTakip.izinVar(this)) return
+        val n = KonumTakip.benim.value ?: return
+        val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 10_000 }
+        // Dururken kopma (evde, kafede) yol bilgisi degil
+        if (hiz != null && hiz < 10f && cekmeyenTestHiz == null) return
+        if (YolIzleyici.cekmeyenEkle(applicationContext, n)) {
+            Log.i("Daltoncycles", "çekmeyen yer kaydedildi: %.4f,%.4f".format(java.util.Locale.US, n.lat, n.lon))
+            synchronized(bekleyenCekmeyen) { bekleyenCekmeyen.add(n) }
+        }
+    }
+
+    /** Baglanti gelince koptugum yerleri gruba bildir; herkes kendi listesine ekler. */
+    private fun cekmeyenPaylas() {
+        val l = synchronized(bekleyenCekmeyen) { bekleyenCekmeyen.toList().also { bekleyenCekmeyen.clear() } }
+        if (l.isEmpty()) return
+        if (!yayinla(CekmeyenYerler.mesaj(l.takeLast(20)))) synchronized(bekleyenCekmeyen) { bekleyenCekmeyen.addAll(0, l) }
+        else Log.i("Daltoncycles", "çekmeyen yerler gruba bildirildi: ${l.size}")
+    }
+
+    /** Aile linki aciksa konumu 5 sn'de bir aile sayfasina yazar. */
+    private suspend fun aileIzle() {
+        AileLink.yukle(applicationContext)
+        delay(6000)
+        var konum = false
+        try {
+            while (true) {
+                if (AileLink.durum.value != null) {
+                    if (!konum && KonumTakip.izinVar(this)) konum = KonumTakip.baslat(applicationContext)
+                    val n = KonumTakip.benim.value
+                    if (n != null) {
+                        val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 10_000 } ?: 0f
+                        withContext(Dispatchers.IO) { AileLink.gonder(applicationContext, n, hiz) }
+                    }
+                } else if (konum) {
+                    KonumTakip.birak()
+                    konum = false
+                }
+                delay(5000)
+            }
+        } finally {
+            if (konum) KonumTakip.birak()
+        }
+    }
+
+    /**
+     * Akilli saatte gorunsun diye kisa, kaydirilabilir bildirim (saat titrer).
+     * Telefonda ses cikarmaz; 1 dakika sonra kendiliginden kalkar.
+     */
+    /**
+     * Kaza icin saate ayri, tek seferlik bildirim. Huawei/Samsung saat uygulamalari "alarm" turundeki
+     * ve her saniye guncellenen bildirimleri cogu zaman saate aktarmaz; bu normal mesaj gibi gider.
+     */
+    private fun saatKaza(baslik: String, metin: String, iyiyim: Boolean, no: Int = SAAT_BILDIRIM_NO + 1) {
+        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, true)) return
+        val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        saatKanali(y)
+        val b = androidx.core.app.NotificationCompat.Builder(this, "uyari")
+            .setSmallIcon(R.drawable.i_bildirim)
+            .setContentTitle(baslik)
+            .setContentText(metin)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(metin))
+            .setAutoCancel(true)
+            .setTimeoutAfter(10 * 60_000)
+            .setColor(0xFFFF3B30.toInt())
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(PendingIntent.getActivity(this, 44, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (iyiyim) b.addAction(0, "İyiyim", pi(KAZA_IPTAL, 45))
+        try {
+            y.notify(no, b.build())
+            Log.i("Daltoncycles", "saat bildirimi: $baslik")
+        } catch (e: SecurityException) { }
+    }
+
+    private fun saatKanali(y: NotificationManager) {
+        y.createNotificationChannel(
+            NotificationChannel("uyari", "Grup uyarıları (akıllı saat)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 150, 300)
+            },
+        )
+    }
+
+    private fun saatBildirim(baslik: String, metin: String) {
+        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, true)) return
+        val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        y.createNotificationChannel(
+            NotificationChannel("uyari", "Grup uyarıları (akıllı saat)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 150, 300)
+            },
+        )
+        val b = androidx.core.app.NotificationCompat.Builder(this, "uyari")
+            .setSmallIcon(R.drawable.i_bildirim)
+            .setContentTitle(baslik)
+            .setContentText(metin)
+            .setAutoCancel(true)
+            .setTimeoutAfter(60_000)
+            .setColor(0xFFFFC93C.toInt())
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(0, if (durum.value.sessiz) "Mikrofonu aç" else "Mikrofonu kapat", pi(SESSIZ, 1))
+        try {
+            y.notify(SAAT_BILDIRIM_NO, b.build())
+        } catch (e: SecurityException) { }
+    }
+
+    /**
+     * Medya oturumu sohbet boyunca acik kalsin: akilli saatin muzik kontrolu (oynat/duraklat = mikrofon,
+     * ileri/geri = hizli mesaj sec/gonder) ve kulaklik dugmeleri Android Auto olmadan da calisir.
+     */
+    private fun medyaOturumu() {
+        try {
+            startService(Intent(this, MedyaServisi::class.java))
+        } catch (e: Exception) {
+            Log.w("Daltoncycles", "medya oturumu açılamadı: $e")
+        }
+    }
+
+    // ---------- Fisilti ----------
+
+    private fun fisildaBasla(kimlik: String) {
+        val o = oda ?: return
+        if (!durum.value.bagli) return anons("Sohbete bağlı değilsin")
+        val k = durum.value.kisiler.firstOrNull { it.kimlik == kimlik && !it.ben } ?: return
+        fisilti.value = k
+        fisiltiUygula(o)
+        kapsam.launch {
+            try {
+                o.localParticipant.publishData(Fisilti.mesaj(true).toByteArray(), DataPublishReliability.RELIABLE, HIZLI_KONUSU, listOf(Participant.Identity(kimlik)))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+        Log.i("Daltoncycles", "fısıltı başladı: ${k.ad}")
+        anons("Sadece ${k.ad} duyuyor")
+        if (durum.value.sessiz) sessizDegistir()
+    }
+
+    /** Fisilti aciksa mikrofonu sadece hedef dinleyebilir; degilse herkes. */
+    private fun fisiltiUygula(o: Room) {
+        val k = fisilti.value
+        try {
+            if (k == null) o.localParticipant.setTrackSubscriptionPermissions(true)
+            else {
+                // SDK kimlik ve sid'in ikisini de bekliyor (biri bos kalirsa cokuyor)
+                val sid = o.remoteParticipants.values.firstOrNull { it.identity?.value == k.kimlik }?.sid?.value ?: return fisildaBitir(duyur = true)
+                o.localParticipant.setTrackSubscriptionPermissions(
+                    false, listOf(ParticipantTrackPermission(participantIdentity = k.kimlik, participantSid = sid, allTracksAllowed = true)),
+                )
+            }
+        } catch (e: Exception) {
+            Log.w("Daltoncycles", "fısıltı izni ayarlanamadı: $e")
+        }
+    }
+
+    private fun fisildaBitir(duyur: Boolean) {
+        val k = fisilti.value ?: return
+        fisilti.value = null
+        val o = oda
+        if (o != null && durum.value.bagli) {
+            fisiltiUygula(o)
+            kapsam.launch {
+                try {
+                    o.localParticipant.publishData(Fisilti.mesaj(false).toByteArray(), DataPublishReliability.RELIABLE, HIZLI_KONUSU, listOf(Participant.Identity(k.kimlik)))
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+            }
+        }
+        Log.i("Daltoncycles", "fısıltı bitti")
+        if (duyur) anons("Fısıltı bitti, herkes duyuyor")
+    }
+
+    // ---------- Ses esitleme ve hiza gore ses ----------
+
+    private val sesDengesi = SesDengesi()
+    /** kimlik -> (iz, uygulanan kazanc) */
+    private val sesUygulanan = HashMap<String, Pair<Int, Float>>()
+
+    private suspend fun sesDengele(o: Room) {
+        sesUygulanan.clear()
+        val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        while (true) {
+            val esitle = k.getBoolean(SES_ESITLE, true)
+            val hizAcik = k.getBoolean(HIZ_SES, true)
+            val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 6000 }
+            val hk = if (hizAcik) SesDengesi.hizKazanci(hiz, k.getInt(HIZ_SES_EN, 20) / 10f) else 1f
+            val yeni = HashMap<String, Float>()
+            for (p in o.remoteParticipants.values) {
+                val kimlik = p.identity?.value ?: continue
+                if (p.isSpeaking) sesDengesi.olc(kimlik, p.audioLevel)
+                val iz = p.audioTrackPublications.firstNotNullOfOrNull { it.second as? RemoteAudioTrack } ?: continue
+                val hedef = ((if (esitle) sesDengesi.kazanc(kimlik) else 1f) * hk).coerceIn(0.3f, 6f)
+                val onceki = sesUygulanan[kimlik]
+                val izNo = System.identityHashCode(iz)
+                if (onceki == null || onceki.first != izNo || kotlin.math.abs(onceki.second - hedef) > 0.05f) {
+                    try {
+                        iz.setVolume(hedef.toDouble())
+                        sesUygulanan[kimlik] = izNo to hedef
+                    } catch (e: Exception) { }
+                }
+                yeni[kimlik] = sesUygulanan[kimlik]?.second ?: 1f
+            }
+            if (yeni != sesKazanclari.value) sesKazanclari.value = yeni
+            delay(250)
+        }
+    }
+
+    // ---------- Kaza uyarisi ----------
+
+    private var kazaIsi: Job? = null
+    private var geriSayim: Job? = null
+    private var smsGitti = false
+    private var prova = false
+    private var yardim = false
+
+    private fun kazaAcik() = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(KAZA_ACIK, true)
+
+    /** Ivme olcer + GPS hizi ile kaza izler. Servis acik kaldikca (baglanti kopsa da) calisir. */
+    private suspend fun kazaIzle() {
+        // Mikrofon ve ses kanali otursun (ayni anda baslatmak WebRTC'yi zorluyor)
+        delay(8000)
+        val sm = getSystemService(android.hardware.SensorManager::class.java) ?: return
+        val algilayici = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        val d = KazaDedektoru()
+        val kayit = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        val dinleyici = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val v = e.values
+                val g = kotlin.math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / 9.81f
+                if (d.ivme(g, System.currentTimeMillis())) Log.i("Daltoncycles", "kaza şüphesi: %.1f g".format(g))
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }
+        var izliyor = false
+        var konum = false
+        try {
+            while (true) {
+                val acik = kazaAcik() && KonumTakip.izinVar(this)
+                if (acik && !izliyor) {
+                    konum = KonumTakip.baslat(applicationContext)
+                    sm.registerListener(dinleyici, algilayici, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+                    izliyor = true
+                    Log.i("Daltoncycles", "kaza izleme açık")
+                } else if (!acik && izliyor) {
+                    sm.unregisterListener(dinleyici)
+                    if (konum) KonumTakip.birak()
+                    konum = false
+                    izliyor = false
+                }
+                d.minHiz = kayit.getInt(KAZA_HIZ, 40).toFloat()
+                val simdi = System.currentTimeMillis()
+                val h = KonumTakip.hizKmh
+                if (h != null && simdi - KonumTakip.hizZamani < 3000) d.hiz(h, simdi)
+                if (izliyor && d.kontrol(simdi)) kazaBasla("%.1f g".format(d.darbeG))
+                delay(1000)
+            }
+        } finally {
+            sm.unregisterListener(dinleyici)
+            if (konum) KonumTakip.birak()
+        }
+    }
+
+    private fun titret() {
+        try {
+            val v = getSystemService(android.os.Vibrator::class.java)
+            v?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 600, 300, 600), -1))
+        } catch (e: Exception) { }
+    }
+
+    private fun kazaBasla(neden: String, prova: Boolean = false) {
+        if (kaza.value != null) return
+        Log.i("Daltoncycles", "kaza algılandı: $neden")
+        smsGitti = false
+        this.prova = prova
+        this.yardim = false
+        val on = if (prova) "Prova. " else ""
+        sesTusuDinle()
+        geriSayim = kapsam.launch {
+            val toplam = ((if (prova) provaSureMs else kazaSureMs) / 1000).toInt()
+            saatKaza(
+                (if (prova) "PROVA: " else "") + "Kaza algılandı!",
+                if (prova) "Prova: kimseye mesaj gitmez. İptal için interkomda sesi aç ya da kıs."
+                else "$toplam sn içinde iptal etmezsen gruba ve acil kişilere haber verilecek. İyiysen interkomda sesi aç ya da kıs.",
+                iyiyim = true,
+            )
+            for (kalan in toplam downTo 1) {
+                kaza.value = KazaDurumu(kalan, false, prova)
+                acilBildirim(
+                    (if (prova) "PROVA: " else "") + "Kaza algılandı! $kalan sn",
+                    "İyiysen İyiyim'e dokun ya da interkomda sesi aç veya kıs. Yoksa gruba haber verilecek.",
+                    iptal = true,
+                )
+                if (kalan == toplam || kalan % 10 == 0) {
+                    titret()
+                    anons("${on}Kaza algılandı. İyiysen interkomda sesi aç ya da kıs. $kalan saniye sonra gruba haber verilecek.")
+                }
+                delay(1000)
+            }
+            sesTusuBirak()
+            kazaGonder()
+        }
+    }
+
+    private suspend fun kazaGonder() {
+        val n = KonumTakip.benim.value
+        val prova = this.prova
+        kaza.value = KazaDurumu(0, true, prova)
+        if (prova) {
+            // Prova: kimseye SMS, arama, grup mesaji gitmez; sadece ne olacagi anlatilir.
+            Log.i("Daltoncycles", "kaza provası tamam: mesaj gönderilmedi")
+            acilBildirim("PROVA bitti", "Gerçek kazada şimdi gruba ve acil kişilere haber gider. İyiyim'e dokun.", iptal = true)
+            anons("Prova bitti. Gerçek kazada şimdi gruba ve acil kişilere haber gider, ilk numara aranır. Kimseye mesaj gönderilmedi.")
+            saatKaza("PROVA bitti", "Kimseye mesaj gönderilmedi.", iyiyim = true)
+            return
+        }
+        acilBildirim("Gruba kaza uyarısı gönderildi", "Yanlış alarmsa İyiyim'e dokun", iptal = true)
+        anons("Gruba haber verildi")
+        saatKaza("Haber verildi", "Gruba ve acil kişilere haber verildi. Yanlış alarmsa İyiyim'e dokun.", iyiyim = true)
+        // Mikrofon acilsin: grup sesini duysun, 15 sn kayit alinsin
+        if (durum.value.sessiz && durum.value.bagli) sessizDegistir()
+        val taban = giris?.let { Aile.taban(Adres.etkin(applicationContext, it.sunucu)) }
+        val kayitId = KazaKaydi.kimlik()
+        val kayitLink = taban?.let { KazaKaydi.link(it, kayitId) }
+        val ad = benimAdim.ifEmpty { "Grup üyesi" }
+        // Acil kisilere SMS (internet olmasa da gider)
+        val teller = acilTelefonlar()
+        smsGitti = teller.map { smsGonder(it, KazaMesaji.sms(ad, n, kayitLink)) }.any { it }
+        if (taban != null) kapsam.launch { kazaKaydiAl(taban, kayitId) }
+        // Ilk acil kisiyi ara (SMS'ler gitsin diye birkac saniye sonra)
+        val aransin = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(KAZA_ARA, true)
+        if (teller.isNotEmpty() && aransin) {
+            kapsam.launch {
+                delay(aramaGecikmeMs)
+                if (kaza.value?.gonderildi == true) ara(teller[0])
+            }
+        }
+        // Gruba: baglanti varsa hemen, yoksa 10 dakika boyunca denemeye devam
+        val mesaj = KazaMesaji.json(benimAdim, n, kayitLink).toByteArray()
+        acilYayinla(mesaj, "kaza bildirildi")
+    }
+
+    /** Acil yardim dugmesi: gruba hemen "acil durum var" + konum (SMS/arama yok). */
+    private fun yardimIste() {
+        if (kaza.value != null) return
+        if (!durum.value.bagli) {
+            anons("Kanala bağlı değilsin, acil mesaj gönderilemedi")
+            return
+        }
+        prova = false
+        yardim = true
+        smsGitti = false
+        kaza.value = KazaDurumu(0, true, yardim = true)
+        acilBildirim("Gruba acil yardım mesajı gitti", "Sorun çözülünce 'Sorun çözüldü'ye dokun", iptal = true)
+        anons("Gruba acil yardım mesajı gitti")
+        if (durum.value.sessiz) sessizDegistir()
+        val mesaj = KazaMesaji.yardim(benimAdim, KonumTakip.benim.value).toByteArray()
+        kapsam.launch { acilYayinla(mesaj, "acil yardım bildirildi") }
+    }
+
+    private suspend fun acilYayinla(mesaj: ByteArray, gunluk: String) {
+        val son = System.currentTimeMillis() + 10 * 60_000
+        while (System.currentTimeMillis() < son && kaza.value?.gonderildi == true) {
+            val o = oda
+            if (o != null && durum.value.bagli) {
+                try {
+                    o.localParticipant.publishData(mesaj, DataPublishReliability.RELIABLE, ACIL_KONUSU)
+                    Log.i("Daltoncycles", gunluk)
+                    return
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Daltoncycles", "kaza uyarısı gönderilemedi: $e")
+                }
+            }
+            delay(3000)
+        }
+    }
+
+    private fun acilTelefonlar(): List<String> {
+        val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        return listOf(ACIL_TELEFON, ACIL_TELEFON2, ACIL_TELEFON3).mapNotNull { KazaMesaji.numara(k.getString(it, null)) }.distinct()
+    }
+
+    /** 15 sn kayit al, aile sayfasina yukle (internet yoksa 10 dk denemeye devam). */
+    private suspend fun kazaKaydiAl(taban: String, id: String) {
+        val pcm = KazaKaydi.kaydet(oda, kayitSn)
+        if (pcm.isEmpty()) return
+        val wav = KazaKaydi.wav(pcm)
+        val son = System.currentTimeMillis() + 10 * 60_000
+        while (System.currentTimeMillis() < son) {
+            if (withContext(Dispatchers.IO) { KazaKaydi.yukle(applicationContext, taban, id, wav) }) return
+            delay(10_000)
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun ara(tel: String) {
+        aramaYapici?.let { it(tel); return }
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Log.w("Daltoncycles", "arama izni yok")
+            return
+        }
+        try {
+            getSystemService(android.telecom.TelecomManager::class.java)
+                .placeCall(android.net.Uri.fromParts("tel", tel, null), android.os.Bundle())
+            Log.i("Daltoncycles", "acil kişi aranıyor")
+        } catch (e: Exception) {
+            Log.e("Daltoncycles", "arama yapılamadı", e)
+        }
+    }
+
+    private fun smsGonder(tel: String, metin: String): Boolean {
+        smsGonderici?.let { it(tel, metin); return true }
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Log.w("Daltoncycles", "SMS izni yok")
+            return false
+        }
+        return try {
+            val sm = if (Build.VERSION.SDK_INT >= 31) getSystemService(android.telephony.SmsManager::class.java)
+            else @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
+            sm.sendMultipartTextMessage(tel, null, sm.divideMessage(metin), null, null)
+            Log.i("Daltoncycles", "acil SMS gönderildi")
+            true
+        } catch (e: Exception) {
+            Log.e("Daltoncycles", "SMS gönderilemedi", e)
+            false
+        }
+    }
+
+    /** Geri sayimda interkomun ses ac/kis tusu (telefon sesini degistirir) uyariyi iptal eder. */
+    private var sesTusu: android.content.BroadcastReceiver? = null
+
+    private fun sesTusuDinle() {
+        sesTusuBirak()
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                val yeni = i?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1) ?: -1
+                val eski = i?.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1) ?: -1
+                if (yeni != eski && kaza.value?.gonderildi == false) {
+                    Log.i("Daltoncycles", "kaza: ses tuşu ile iptal")
+                    kazaIptal()
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, r, android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_EXPORTED)
+        sesTusu = r
+    }
+
+    private fun sesTusuBirak() {
+        sesTusu?.let { try { unregisterReceiver(it) } catch (e: Exception) { } }
+        sesTusu = null
+    }
+
+    private fun kazaIptal() {
+        val k = kaza.value ?: return
+        sesTusuBirak()
+        val prova = this.prova
+        val yardim = this.yardim
+        geriSayim?.cancel()
+        kaza.value = null
+        acilBildirimKapat()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(SAAT_BILDIRIM_NO + 1)
+        if (k.gonderildi && prova) {
+            Log.i("Daltoncycles", "kaza provası bitti")
+            anons("Prova bitti")
+        } else if (k.gonderildi) {
+            Log.i("Daltoncycles", "kaza: iyiyim gönderiliyor")
+            kapsam.launch {
+                try {
+                    oda?.localParticipant?.publishData(KazaMesaji.iyi(benimAdim).toByteArray(), DataPublishReliability.RELIABLE, ACIL_KONUSU)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) { }
+            }
+            if (smsGitti) acilTelefonlar().forEach { smsGonder(it, KazaMesaji.iyiSms(benimAdim.ifEmpty { "Grup üyesi" })) }
+            anons(if (yardim) "Gruba sorunun çözüldüğü bildirildi" else "Gruba iyi olduğun bildirildi")
+        } else {
+            Log.i("Daltoncycles", "kaza uyarısı iptal edildi")
+            anons(if (prova) "Prova iptal edildi" else "Kaza uyarısı iptal edildi")
+        }
+        this.prova = false
+        this.yardim = false
+    }
+
+    private fun acilIsle(kimlik: String, j: org.json.JSONObject) {
+        val ad = j.optString("ad").ifEmpty { "Biri" }
+        when (j.optString("t")) {
+            "kaza", "yardim" -> {
+                val n = if (j.has("a")) Nokta(j.getDouble("a"), j.getDouble("o")) else null
+                val p = j.optInt("p") == 1
+                val y = j.optString("t") == "yardim"
+                acil.value = acil.value + (kimlik to AcilDurum(ad, n, System.currentTimeMillis(), p, y))
+                titret()
+                val baslik = when {
+                    p -> "PROVA: $ad kaza provası yapıyor"
+                    y -> "🆘 $ad acil yardım istiyor"
+                    else -> "⚠ $ad kaza yapmış olabilir"
+                }
+                when {
+                    p -> anons("Prova. $ad kaza provası yapıyor, gerçek değil.")
+                    y -> anons("Dikkat! $ad acil yardım istiyor. Konumu haritada.")
+                    else -> anons("Dikkat! $ad kaza yapmış olabilir. Konumu haritada.")
+                }
+                saatKaza(baslik, if (n != null) "Konumu telefonda haritada." else "Konumu bilinmiyor.", iyiyim = false, no = SAAT_BILDIRIM_NO + 2)
+                acilBildirim(
+                    baslik,
+                    (if (n != null) "Konumunu görmek için dokun." else "Konumu bilinmiyor.") +
+                        (if (j.has("k")) " Ses kaydı birkaç saniye içinde hazır olur." else ""),
+                    iptal = false, kimlik = kimlik, nokta = n, kayit = j.optString("k").ifEmpty { null },
+                )
+            }
+            "iyi" -> {
+                if (acil.value.containsKey(kimlik)) {
+                    val eski = acil.value[kimlik]
+                    acil.value = acil.value - kimlik
+                    anons(if (eski?.prova == true || j.optInt("p") == 1) "$ad provayı bitirdi" else if (eski?.yardim == true) "$ad sorunun çözüldüğünü bildirdi" else "$ad iyi olduğunu bildirdi")
+                    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(kimlik.hashCode())
+                }
+            }
+        }
+    }
+
+    private fun acilBildirim(baslik: String, metin: String, iptal: Boolean, kimlik: String? = null, nokta: Nokta? = null, kayit: String? = null) {
+        val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        y.createNotificationChannel(NotificationChannel("acil", "Kaza uyarısı", NotificationManager.IMPORTANCE_HIGH))
+        val ac = if (nokta != null) PendingIntent.getActivity(
+            this, 40, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(KazaMesaji.harita(nokta.lat, nokta.lon))),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        ) else PendingIntent.getActivity(
+            this, 41, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = androidx.core.app.NotificationCompat.Builder(this, "acil")
+            .setSmallIcon(R.drawable.i_bildirim)
+            .setContentTitle(baslik)
+            .setContentText(metin)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(metin))
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
+            .setColor(0xFFFF3B30.toInt())
+            .setOnlyAlertOnce(true)
+            .setContentIntent(ac)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+        // Surekli (ongoing) bildirimler akilli saate aktarilmaz; bu yuzden kaydirilabilir birakildi.
+        if (iptal) b.addAction(0, "İyiyim", pi(KAZA_IPTAL, 42))
+        if (kayit != null) b.addAction(
+            0, "Ses kaydını dinle",
+            PendingIntent.getActivity(this, 43, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(kayit)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+        )
+        try {
+            y.notify(kimlik?.hashCode() ?: KAZA_BILDIRIM, b.build())
+        } catch (e: SecurityException) { }
+    }
+
+    private fun acilBildirimKapat() {
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(KAZA_BILDIRIM)
+    }
+
+    private fun yolcuMu() = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(YOLCU, false)
+
+    /**
+     * Yolcu degilse konumunu 2,5 saniyede bir odaya gonderir.
+     * Yolcu isaretlenirse durur ve herkese "beni haritadan kaldir" der.
+     */
+    private suspend fun konumIzle(o: Room) {
+        var basladi = false
+        var sonGonderim = 0L
+        var sonGeride = 0L
+        val gk = GerideKontrol(sureMs = gerideSureMs)
+        try {
+            // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
+            delay(5000)
+            while (true) {
+                val paylas = !yolcuMu() && KonumTakip.izinVar(this)
+                if (paylas && !basladi) {
+                    basladi = KonumTakip.baslat(applicationContext)
+                    konumPaylasiliyor.value = basladi
+                    Log.i("Daltoncycles", "konum paylaşımı başladı: $basladi")
+                } else if (!paylas && basladi) {
+                    KonumTakip.birak()
+                    basladi = false
+                    konumPaylasiliyor.value = false
+                    try { o.localParticipant.publishData(Rota.gizleMesaji(), DataPublishReliability.RELIABLE, KONUM_KONUSU) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+                    Log.i("Daltoncycles", "konum paylaşımı durdu (yolcu)")
+                }
+                val n = KonumTakip.benim.value
+                val simdi = System.currentTimeMillis()
+                if (basladi && n != null && durum.value.bagli && simdi - sonGonderim >= 2500) {
+                    sonGonderim = simdi
+                    try {
+                        o.localParticipant.publishData(Rota.konumMesaji(n.lat, n.lon, 0f, 0f), DataPublishReliability.LOSSY, KONUM_KONUSU)
+                        konumGonderildi = simdi
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("Daltoncycles", "konum gönderilemedi: $e")
+                    }
+                }
+                if (basladi && n != null && durum.value.bagli && simdi - sonGeride >= 2000) {
+                    sonGeride = simdi
+                    gerideBak(o, n, gk)
+                }
+                delay(500)
+            }
+        } finally {
+            if (basladi) KonumTakip.birak()
+            konumPaylasiliyor.value = false
+        }
+    }
+
+    /** Telefon aramasi sirasinda mikrofonu beklemeye alir, arama bitince yeniden acar. */
+    private suspend fun aramaIzle(o: Room, bitti: MutableStateFlow<Boolean>) {
+        val ses = getSystemService(AudioManager::class.java)
+        var aramada = false
+        while (!bitti.value) {
+            val simdi = ses.mode == AudioManager.MODE_IN_CALL || ses.mode == AudioManager.MODE_RINGTONE
+            if (simdi != aramada) {
+                aramada = simdi
+                Log.i("Daltoncycles", if (simdi) "arama basladi" else "arama bitti")
+                if (simdi) {
+                    durum.value = durum.value.copy(aramada = true, mesaj = "Telefon araması var, mikrofon beklemede")
+                    mikrofonIsi?.join()
+                    mikUygula(o, false)
+                } else {
+                    durum.value = durum.value.copy(aramada = false, mesaj = "Bağlandı")
+                    // Arama sonrasi mikrofon bazen sessiz kalir: kapatip yeniden ac.
+                    mikrofonIsi?.join()
+                    uygulanan = null
+                    o.localParticipant.setMicrophoneEnabled(false)
+                    sonUygulama = System.currentTimeMillis()
+                    mikUygula(o, !durum.value.sessiz)
+                    Log.i("Daltoncycles", "mikrofon yenilendi")
+                }
+            }
+            delay(1000)
+        }
+    }
+
+    private fun yenile(o: Room) {
+        val simdi = o.remoteParticipants.values.associate { it.identity?.value.orEmpty() to (it.name ?: "Biri") }
+        bilinen?.let { onceki ->
+            val gidenler = onceki.keys - simdi.keys
+            if (gidenler.isNotEmpty()) konumlar.value = konumlar.value - gidenler
+            val f = Katilim.fark(onceki, simdi)
+            f.girenler.forEach { cal(Sesler.Olay.BIRI_GELDI, "$it odaya katıldı", isim = it) }
+            f.cikanlar.forEach { cal(Sesler.Olay.BIRI_GITTI, "$it ayrıldı", isim = it) }
+        }
+        bilinen = simdi
+        fisilti.value?.let { f -> if (f.kimlik !in simdi.keys) fisildaBitir(duyur = true) }
+        if (fisildayan.value != null && fisildayan.value !in simdi.values) fisildayan.value = null
+        yasakliCikar(simdi.keys)
+        sesDengesi.let { d -> (sesUygulanan.keys - simdi.keys).forEach { d.unut(it) } }
+        val konusan = o.activeSpeakers.map { it.sid }.toSet()
+        val hepsi = listOf(o.localParticipant) + o.remoteParticipants.values
+        durum.value = durum.value.copy(
+            kisiler = hepsi.map { p ->
+                val ben = p === o.localParticipant
+                Kisi(
+                    ad = p.name ?: "?",
+                    konusuyor = p.sid in konusan,
+                    ben = ben,
+                    kimlik = p.identity?.value.orEmpty(),
+                    yonetici = p.metadata == Jeton.YONETICI,
+                    yetkili = p.metadata == Jeton.YETKILI,
+                    sesKapali = if (ben) durum.value.sessiz
+                    else p.audioTrackPublications.let { l -> l.isEmpty() || l.all { it.first.muted } },
+                )
+            },
+        )
+    }
+
+    // ---------- Yonetici islemleri ----------
+
+    private fun yonet(islem: String, kimlik: String, sessizce: Boolean = false) {
+        val g = giris ?: return
+        if (!durum.value.yonetebilir) return
+        val o = oda ?: return
+        val hedef = o.remoteParticipants.values.firstOrNull { it.identity?.value == kimlik }
+        val ad = hedef?.name ?: "Kişi"
+        if (g is Giris.Uye && hedef?.metadata == Jeton.YONETICI) {
+            durum.value = durum.value.copy(bilgi = "Yöneticiye bu işlemi yapamazsın")
+            return
+        }
+        kapsam.launch {
+            val jeton = when (g) {
+                is Giris.Yonetici -> g.jeton(benimAdim, "y-islem")
+                is Giris.Uye -> g.jeton
+            }
+            val hata = withContext(Dispatchers.IO) {
+                when (islem) {
+                    CIKAR -> Yonetim.cikar(sunucuAdresi, jeton, kimlik)
+                    YASAKLA -> OdaYazici.yaz(applicationContext) { it.copy(yasak = it.yasak + (kimlik to ad)) }
+                        ?: Yonetim.cikar(sunucuAdresi, jeton, kimlik)?.takeUnless { it.contains("not_found") || it.contains("does not exist") }
+                    SUSTUR -> {
+                        val izler = hedef?.trackPublications?.values?.filter { it.kind == Track.Kind.AUDIO }?.map { it.sid }.orEmpty()
+                        if (izler.isEmpty()) "mikrofonu zaten kapalı"
+                        else izler.firstNotNullOfOrNull { Yonetim.sustur(sunucuAdresi, jeton, kimlik, it) }
+                    }
+                    else -> "bilinmeyen işlem"
+                }
+            }
+            Log.i("Daltoncycles", "yonetim $islem $kimlik: ${hata ?: "tamam"}")
+            if (!durum.value.acik || sessizce) return@launch
+            durum.value = durum.value.copy(
+                bilgi = when {
+                    hata == null && islem == CIKAR -> "$ad odadan çıkarıldı"
+                    hata == null && islem == YASAKLA -> "$ad kalıcı olarak yasaklandı"
+                    hata == null -> "$ad susturuldu"
+                    else -> "Olmadı: $hata"
+                },
+            )
+        }
+    }
+
+    private var uygulanan: Boolean? = null
+
+    /**
+     * Mikrofonu acar/kapatir. Iki degisiklik arasinda en az 600 ms birakir:
+     * cok hizli ac-kapa WebRTC ses kaydi icinde cokmeye yol aciyordu.
+     */
+    private suspend fun mikUygula(o: Room, acik: Boolean) {
+        if (uygulanan == acik) return
+        val bekle = sonUygulama + 600 - System.currentTimeMillis()
+        if (bekle > 0) delay(bekle)
+        o.localParticipant.setMicrophoneEnabled(acik)
+        uygulanan = acik
+        sonUygulama = System.currentTimeMillis()
+    }
+
+    private fun sessizDegistir() {
+        val sessiz = !durum.value.sessiz
+        durum.value = durum.value.copy(sessiz = sessiz)
+        val o = oda ?: return
+        if (!durum.value.bagli || durum.value.aramada) return
+        // Art arda basislarda tek is calisir ve en son istenen durumu uygular.
+        if (mikrofonIsi?.isActive == true) return
+        mikrofonIsi = kapsam.launch {
+            delay(200)
+            while (true) {
+                val hedef = !durum.value.sessiz && !durum.value.aramada
+                if (uygulanan == hedef) break
+                mikUygula(o, hedef)
+            }
+            yenile(o)
+        }
+    }
+
+    private fun kapat() {
+        bilinen = null
+        konumlar.value = emptyMap()
+        mikrofonIsi?.cancel()
+        mikrofonIsi = null
+        val o = oda ?: return
+        oda = null
+        // Baglanti kurulurken (ICE adaylari gelirken) hemen kapatmak WebRTC icinde
+        // kapanmis baglantiya aday eklemeye yol acip uygulamayi cokertebiliyor.
+        // Bu yuzden kurulumun oturmasini bekleyip oyle kapatiyoruz.
+        val bekle = (baglandi + 3000 - System.currentTimeMillis()).coerceIn(0, 3000)
+        val onceki = kapanis
+        kapanis = kalici.launch {
+            onceki?.join()
+            if (bekle > 0) {
+                // Beklerken kimse seni duymasin.
+                delay((sonUygulama + 600 - System.currentTimeMillis()).coerceAtLeast(0))
+                try { o.localParticipant.setMicrophoneEnabled(false) } catch (e: Exception) { }
+                sonUygulama = System.currentTimeMillis()
+                delay((baglandi + 3000 - System.currentTimeMillis()).coerceAtLeast(0))
+            }
+            o.disconnect()
+            // disconnect arka planda temizlik yapar; bitmeden ayni odayla yeniden
+            // baglanmak yeni baglantiyi iptal ediyordu. Bitmesini bekle.
+            withTimeoutOrNull(5000) { while (o.state != Room.State.DISCONNECTED) delay(100) }
+            delay(1000)
+        }
+    }
+
+    private fun bitir() {
+        if (AileLink.durum.value != null) {
+            val n = KonumTakip.benim.value
+            Thread { AileLink.duraklat(applicationContext, n) }.start()
+        }
+        is_?.cancel()
+        yolIsleri.forEach { it.cancel() }
+        fisilti.value = null
+        fisildayan.value = null
+        kazaIsi?.cancel()
+        geriSayim?.cancel()
+        kaza.value = null
+        acilBildirimKapat()
+        bildirimIsi?.cancel()
+        kapat()
+        seviye.value = 0f
+        durum.value = Durum()
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        is_?.cancel()
+        yolIsleri.forEach { it.cancel() }
+        fisilti.value = null
+        fisildayan.value = null
+        kaza.value = null
+        tetikle = null
+        testVeri = null
+        kapat()
+        kapsam.cancel()
+        konusma?.shutdown()
+        kilit?.let { if (it.isHeld) it.release() }
+        seviye.value = 0f
+        // Cikarilma mesaji ekranda kalsin
+        durum.value = Durum(bilgi = if (!durum.value.acik) durum.value.bilgi else "")
+        super.onDestroy()
+    }
+
+    companion object {
+        // Oda bir kez kurulur ve release edilmez: her seferinde yenisini kurup silmek
+        // WebRTC NetworkMonitor icinde silinmis bellege erisip uygulamayi cokertiyordu.
+        private var tekOda: Room? = null
+        private var baglandi = 0L
+        private var sonUygulama = 0L
+        private var kapanis: Job? = null
+        // Servis kapansa da bekleyen kapatma islemi tamamlansin.
+        private val kalici = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+        const val BAGLAN = "baglan"
+        const val SESSIZ = "sessiz"
+        const val AYRIL = "ayril"
+        const val YONET = "yonet"
+        const val CIKAR = "cikar"
+        const val SUSTUR = "sustur"
+        val durum = MutableStateFlow(Durum())
+        /** Liderin paylastigi rota (oda bilgisinden). */
+        val rota = MutableStateFlow<RotaBilgisi?>(null)
+        /** Odadaki diger kisilerin son konumlari (kimlik -> konum). */
+        val konumlar = MutableStateFlow<Map<String, Konum>>(emptyMap())
+        val konumPaylasiliyor = MutableStateFlow(false)
+        @Volatile var konumGonderildi = 0L
+        const val KONUM_KONUSU = "konum"
+        const val HIZLI_KONUSU = "hizli"
+        const val YASAKLA = "yasakla"
+        const val YASAKLI = "yasakli_kimlik"
+        const val SON_YASAK = "son_yasak"
+        const val HIZLI = "hizli"
+        const val HIZLI_SEC = "hizli_sec"
+        const val HIZLI_GONDER = "hizli_gonder"
+        val odaBilgisi = MutableStateFlow(OdaBilgisi())
+        @Volatile var gerideSureMs = 30_000L
+        const val ACIL_KONUSU = "acil"
+        const val KAZA_IPTAL = "kaza_iptal"
+        const val KAZA_PROVA = "kaza_prova"
+        const val ACIL_YARDIM = "acil_yardim"
+        /** Coku arastirmasi icin: mikrofon sonrasi ses isleyicisini (gurultu filtresi) devre disi birak. */
+        @Volatile var isleyiciKapali = false
+        const val CIKIS = "cikis"
+        /** Cikis istendiginde zaman damgasi: acik ekranlar kendini kapatir. */
+        val cikis = MutableStateFlow(0L)
+        const val KAZA_ACIK = "kaza_acik"
+        const val ACIL_TELEFON = "acil_telefon"
+        const val ACIL_TELEFON2 = "acil_telefon2"
+        const val ACIL_TELEFON3 = "acil_telefon3"
+        const val KAZA_HIZ = "kaza_hiz"
+        const val KAZA_ARA = "kaza_ara"
+        /** Testler icin */
+        @Volatile var aramaYapici: ((String) -> Unit)? = null
+        @Volatile var aramaGecikmeMs = 5000L
+        @Volatile var kayitSn = 15
+        const val KAZA_BILDIRIM = 77
+        const val SAAT_BILDIRIM_NO = 78
+        /** Testler icin: hiz bilinmese/dusuk olsa da cekmeyen yeri kaydet. */
+        @Volatile var cekmeyenTestHiz: Float? = null
+        @Volatile var testCekmedi: (() -> Unit)? = null
+        val kaza = MutableStateFlow<KazaDurumu?>(null)
+        val acil = MutableStateFlow<Map<String, AcilDurum>>(emptyMap())
+        @Volatile var kazaSureMs = 30_000L
+        @Volatile var provaSureMs = 10_000L
+        /** Testler icin: SMS yerine cagrilir. */
+        @Volatile var smsGonderici: ((String, String) -> Unit)? = null
+        /** Testler icin: kaza algilanmis gibi davran / gelen mesaj taklidi. */
+        @Volatile var tetikle: (() -> Unit)? = null
+        @Volatile var testVeri: ((String, String, String) -> Unit)? = null
+        @Volatile var testHizli: ((String, String, String) -> Unit)? = null
+        const val YOLCU = "yolcu"
+        const val SON_ROTA = "son_rota"
+        const val GUCLU_FILTRE = "guclu_filtre"
+        const val KONUSUNCA_ILET = "konusunca_ilet"
+        const val HASSASIYET = "hassasiyet"
+        const val FISILDA = "fisilda"
+        const val FISILTI_BITIR = "fisilti_bitir"
+        const val SES_ESITLE = "ses_esitle"
+        const val HIZ_SES = "hiz_ses"
+        const val HIZ_SES_EN = "hiz_ses_en"
+        const val SAAT_BILDIRIM = "saat_bildirim"
+        /** Kime fisildiyorum (null: herkes duyuyor). */
+        val fisilti = MutableStateFlow<Kisi?>(null)
+        /** Bana fisildayanin adi. */
+        val fisildayan = MutableStateFlow<String?>(null)
+        /** Kisi kimligi -> uygulanan ses kazanci (esitleme x hiz). */
+        val sesKazanclari = MutableStateFlow<Map<String, Float>>(emptyMap())
+        /** Testler icin: son okunan anonslar. */
+        val anonsKaydi = ArrayList<String>()
+
+        /** Mikrofon sesini gondermeden once isleyen filtre (tek ornek, ayarlari canli degisir). */
+        val gurultu = GurultuIsleyici()
+
+        fun gurultuAyarla(ctx: Context) {
+            val k = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+            gurultu.filtre = k.getBoolean(GUCLU_FILTRE, true)
+            gurultu.konusuncaIlet = k.getBoolean(KONUSUNCA_ILET, false)
+            gurultu.esikDb = GurultuIsleyici.esik(k.getInt(HASSASIYET, 50))
+        }
+        val seviye = MutableStateFlow(0f)
+    }
+}

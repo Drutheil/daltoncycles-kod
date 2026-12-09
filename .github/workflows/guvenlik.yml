@@ -1,0 +1,24 @@
+name: Guvenlik
+on:
+  push:
+    paths: ["sunucu/guvenlik/**", ".github/workflows/guvenlik.yml"]
+  workflow_dispatch:
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tarama (degistirmeden)
+        run: sudo bash sunucu/guvenlik/guvenlik-tara.sh | tee tara1.txt; grep -q "SONUÇ" tara1.txt
+      - name: Sikilastir (sifre adimlari atlanir)
+        run: sudo bash sunucu/guvenlik/guvenlik-sikilastir.sh < /dev/null | tee sik.txt
+      - name: Sonuc kontrol
+        run: |
+          systemctl is-active fail2ban
+          sudo fail2ban-client status sshd
+          grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades
+          sudo sshd -t
+          sudo bash sunucu/guvenlik/guvenlik-tara.sh | tee tara2.txt
+          grep -q "fail2ban çalışıyor" tara2.txt
+          grep -q "Otomatik güvenlik güncellemesi kurulu" tara2.txt

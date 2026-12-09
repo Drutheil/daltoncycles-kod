@@ -1,0 +1,97 @@
+{
+ "baslik": [
+  "Merhaba! Daltoncycles'ı kurmak çok kolay. Hadi beraber yapalım."
+ ],
+ "mesajlar": [
+  "Emre sana WhatsApp'tan üç mesaj atacak.",
+  "Birincisi merhaba ve indirme linki. İkincisi davet kodun. Üçüncüsü de şu an izlediğin bu video."
+ ],
+ "adim1": [
+  "Birinci adım.",
+  "Birinci mesajdaki mavi linke bir kere dokun.",
+  "Dosya iner. Ekranın üstünde ya da altında çıkan dosyaya dokun, açılsın.",
+  "Telefonun Samsung ise, bilinmeyen uygulama engellendi diye bir pencere çıkabilir.",
+  "Tamam'a dokun. Sonra Ayarlar'da, Güvenlik ve gizlilik, Otomatik Engelleyici bölümüne gir ve düğmeyi kapat. Sonra dosyayı yeniden aç.",
+  "Telefon, bilinmeyen kaynak diye bir şey sorarsa korkma.",
+  "Ayarlar'a dokun, düğmeyi aç, geri gel.",
+  "Sonra Yükle'ye dokun.",
+  "Google Play Koruma, uygulamanın taranması öneriliyor derse, mavi düğmelere basma.",
+  "Onların üstündeki, Taramadan yükle yazısına dokun ve bekle."
+ ],
+ "adim2": [
+  "İkinci adım.",
+  "Yükleme bitince Aç'a dokun.",
+  "Ya da ana ekranda sarı D yazan simgeyi bul, ona dokun."
+ ],
+ "adim3": [
+  "Üçüncü adım.",
+  "WhatsApp'a geri dön.",
+  "İkinci mesaja, yani davet koduna, parmağını basılı tut. Bırakma.",
+  "Üstte bir menü çıkar. Kopyala'ya dokun."
+ ],
+ "adim4": [
+  "Dördüncü adım.",
+  "Daltoncycles'a geri dön.",
+  "Sarı Daveti yapıştır düğmesine dokun.",
+  "Ekranda kendi adını görürsün.",
+  "Şimdi sarı Bağlan düğmesine dokun.",
+  "Telefon izin soracak. Mikrofon, konum, SMS. Hepsine İzin ver de.",
+  "Mikrofon konuşmak için, konum harita için, SMS de kaza olursa haber vermek için."
+ ],
+ "sohbet": [
+  "Tebrikler, artık gruptasın!",
+  "Şimdi uygulamayı nasıl kullanacağını beraber görelim."
+ ],
+ "ana": [
+  "Bu ana ekran. Ortadaki büyük sarı düğme mikrofonun.",
+  "Bir kere dokununca kırmızı olur, mikrofonun kapanır. Sen yine herkesi duyarsın.",
+  "Soldaki düğme gruptakileri gösterir. Sağdaki kırmızı telefon düğmesi sohbetten ayrılır."
+ ],
+ "harita": [
+  "Üstteki harita simgesine dokun.",
+  "Arkadaşlarını haritada görürsün. Yönetici rota çizerse sarı çizgi olarak çıkar, sıradaki durak üstte yazar."
+ ],
+ "hizli": [
+  "Hızlı mesaj düğmesi hazır mesajları açar.",
+  "Birine dokununca gruptaki herkesin kaskında sesli okunur. Sürerken interkomun ileri tuşu mesaj seçer, geri tuşu gönderir."
+ ],
+ "fisilti": [
+  "Sadece bir kişiyle konuşmak istersen, soldaki gruptakiler düğmesine dokun ve o kişinin yanındaki Fısılda'ya bas.",
+  "Mor şerit çıkar, artık seni sadece o duyar. Bitirmek için mor şeride dokun."
+ ],
+ "rota": [
+  "Yönetici rota gönderince ekranda sarı rota şeridi çıkar. Rota bitince Bitir'e dokunabilirsin.",
+  "Eski rotalar Ayarlar'daki Rotalarım bölümünde durur. Yıldıza dokunursan favorilere eklenir."
+ ],
+ "aile": [
+  "Aile linki düğmesi, ailen seni merak etmesin diye var.",
+  "Gönderdiğin linke tıklayan kişi, on iki saat boyunca nerede olduğunu haritada görür.",
+  "Kapatmak için sarı düğmeye bir daha dokun."
+ ],
+ "acil": [
+  "Yolda bir sorun olursa, alttaki kırmızı Acil Yardım düğmesine dokun.",
+  "Gönder'e basınca gruptaki herkese acil durum mesajı ve konumun gider.",
+  "Arkadaşlarının ekranında da böyle kırmızı bir uyarı çıkar. Dokununca seni haritada görürler."
+ ],
+ "kaza": [
+  "Hızlı giderken düşersen telefon bunu anlar ve otuz saniye geri sayar.",
+  "İyiysen İyiyim'e dokun, ya da interkomda sesi aç veya kıs. Uyarı iptal olur.",
+  "İptal etmezsen gruba konumun gider, acil kişilerine SMS atılır ve ilk numara aranır.",
+  "Acil kişilerini sağ üstteki üç noktaya dokunup Ayarlar'da, Kaza bölümüne yaz. Kaza provası düğmesiyle de kimseye mesaj gitmeden deneyebilirsin."
+ ],
+ "auto": [
+  "Motorunda Android Auto varsa uygulama orada da açılır.",
+  "Harita, mikrofon, acil yardım ve çıkış motor ekranından da kullanılır."
+ ],
+ "cikis": [
+  "İşin bitince Çıkış'a dokun. Hem sohbetten hem uygulamadan çıkarsın."
+ ],
+ "ipucu": [
+  "Son bir şey.",
+  "Kaskındaki interkomu telefona Bluetooth ile bağla. Yoksa sesi telefondan duyarsın.",
+  "Uygulamanın yeni sürümü çıkınca kendisi haber verir. Sen hiçbir şey yapma."
+ ],
+ "son": [
+  "Hepsi bu kadar. İyi yolculuklar!"
+ ]
+}

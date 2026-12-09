@@ -1,0 +1,296 @@
+package com.daltoncycles.interkom
+
+import android.content.ClipboardManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+/** Rota ve gruptakilerin konumu. */
+class HaritaActivity : ComponentActivity() {
+    private lateinit var harita: MapView
+    private var mlHarita: MapLibreMap? = null
+    private var stil: Style? = null
+    private lateinit var baslik: TextView
+    private lateinit var altBaslik: TextView
+    private lateinit var rotaDugme: TextView
+    private lateinit var bitirDugme: TextView
+    private lateinit var mikDugme: FrameLayout
+    private lateinit var mikIkon: ImageView
+    private var ilkKamera = false
+    private val cizim by lazy { HaritaCizim(this) }
+
+    private val SARI = Color.parseColor("#FFC93C")
+    private val ZEMIN = Color.parseColor("#0E0F14")
+    private val YUZEY = Color.parseColor("#1A1C25")
+    private val BEYAZ = Color.parseColor("#F5F5F7")
+    private val SOLUK = Color.parseColor("#8A8FA3")
+    private val KIRMIZI = Color.parseColor("#FF5A5F")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        MapLibre.getInstance(this)
+        window.statusBarColor = ZEMIN
+        window.navigationBarColor = ZEMIN
+
+        val kok = FrameLayout(this).apply { setBackgroundColor(ZEMIN) }
+        harita = MapView(this).apply { tag = "harita" }
+        harita.onCreate(savedInstanceState)
+        kok.addView(harita, FrameLayout.LayoutParams(-1, -1))
+
+        // Ust kart: rota ve sonraki durak
+        val kart = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = kutu(ZEMIN, 18)
+            elevation = dp(6).toFloat()
+        }
+        baslik = yazi("", 17f, BEYAZ, true).apply { tag = "haritaBaslik" }
+        altBaslik = yazi("", 13f, SARI).apply { tag = "haritaAlt" }
+        kart.addView(baslik)
+        kart.addView(altBaslik)
+        kok.addView(kart, FrameLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(14), dp(14), 0) })
+
+        // Sag: ortalama dugmeleri
+        val sag = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sag.addView(yuvarlak("◎", "Beni göster") { beniGoster() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        sag.addView(yuvarlak("⤢", "Herkesi göster") { herkesiGoster() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(10) })
+        kok.addView(sag, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(14) })
+
+        // Alt: geri, mikrofon, rota
+        val alt = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        alt.addView(yuvarlak("←", "Geri") { finish() }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        alt.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        mikDugme = FrameLayout(this).apply {
+            tag = "haritaMik"
+            setOnClickListener { startService(android.content.Intent(this@HaritaActivity, SesServisi::class.java).setAction(SesServisi.SESSIZ)) }
+            elevation = dp(6).toFloat()
+        }
+        mikIkon = ImageView(this)
+        mikDugme.addView(mikIkon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+        alt.addView(mikDugme, LinearLayout.LayoutParams(dp(72), dp(72)))
+        alt.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        rotaDugme = yazi("Rota", 15f, ZEMIN, true).apply {
+            tag = "rotaYukle"
+            gravity = Gravity.CENTER
+            setPadding(dp(18), 0, dp(18), 0)
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33000000")), kutu(SARI, 99), null)
+            elevation = dp(6).toFloat()
+            setOnClickListener { rotaPenceresi() }
+        }
+        bitirDugme = yazi("Bitir", 15f, BEYAZ, true).apply {
+            tag = "rotaBitirHarita"
+            gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), 0)
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), kutu(YUZEY, 99), null)
+            elevation = dp(6).toFloat()
+            setOnClickListener { RotaIsleri.bitirSor(this@HaritaActivity, lifecycleScope) }
+        }
+        alt.addView(bitirDugme, LinearLayout.LayoutParams(-2, dp(56)).apply { marginEnd = dp(8) })
+        alt.addView(rotaDugme, LinearLayout.LayoutParams(-2, dp(56)))
+        kok.addView(alt, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(22)) })
+        setContentView(kok)
+
+        harita.getMapAsync { m ->
+            mlHarita = m
+            m.uiSettings.isCompassEnabled = true
+            m.uiSettings.isRotateGesturesEnabled = false
+            m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(41.01, 28.98)).zoom(10.0).build()
+            m.setStyle(Style.Builder().fromUri(STIL)) { s ->
+                stil = s
+                cizim.kur(s)
+                ciz()
+            }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val basladi = KonumTakip.baslat(applicationContext)
+                try {
+                    while (true) {
+                        ciz()
+                        delay(1000)
+                    }
+                } finally {
+                    if (basladi) KonumTakip.birak()
+                }
+            }
+        }
+    }
+
+    // ---------- Katmanlar ----------
+
+    private fun ciz() {
+        val s = stil
+        val r = SesServisi.rota.value
+        val d = SesServisi.durum.value
+        if (s != null) {
+            if (cizim.guncelle(s)) ilkKamera = false
+            if (!ilkKamera) {
+                ilkKamera = true
+                if (r != null) rotayiGoster() else if (KonumTakip.benim.value != null) beniGoster() else ilkKamera = false
+            }
+        }
+
+        val (b1, b2) = cizim.bilgi()
+        baslik.text = b1
+        altBaslik.text = b2
+        rotaDugme.visibility = if (d.yonetebilir) View.VISIBLE else View.INVISIBLE
+        bitirDugme.visibility = if (d.yonetebilir && d.bagli && r != null) View.VISIBLE else View.GONE
+        mikDugme.visibility = if (d.acik) View.VISIBLE else View.INVISIBLE
+        mikDugme.background = RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor("#33000000")),
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (d.sessiz) KIRMIZI else SARI) }, null,
+        )
+        mikIkon.setImageResource(if (d.sessiz) R.drawable.i_mik_kapali else R.drawable.i_mik)
+        mikIkon.imageTintList = ColorStateList.valueOf(if (d.sessiz) BEYAZ else ZEMIN)
+    }
+
+    private fun rotayiGoster() {
+        val m = mlHarita ?: return
+        val r = SesServisi.rota.value ?: return
+        val b = LatLngBounds.Builder()
+        r.cizgi.ifEmpty { r.duraklar }.forEach { b.include(LatLng(it.lat, it.lon)) }
+        try { m.easeCamera(CameraUpdateFactory.newLatLngBounds(b.build(), dp(70))) } catch (e: Exception) { }
+    }
+
+    private fun beniGoster() {
+        val m = mlHarita ?: return
+        val ben = KonumTakip.benim.value ?: return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
+        m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(ben.lat, ben.lon), 14.5))
+    }
+
+    private fun herkesiGoster() {
+        val m = mlHarita ?: return
+        val hepsi = cizim.kisiOzellikleri().map { it.second } + SesServisi.rota.value?.duraklar.orEmpty()
+        when {
+            hepsi.isEmpty() -> return
+            hepsi.size == 1 -> m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(hepsi[0].lat, hepsi[0].lon), 14.0))
+            else -> {
+                val b = LatLngBounds.Builder()
+                hepsi.forEach { b.include(LatLng(it.lat, it.lon)) }
+                try { m.easeCamera(CameraUpdateFactory.newLatLngBounds(b.build(), dp(70))) } catch (e: Exception) { }
+            }
+        }
+    }
+
+    // ---------- Rota yukleme (yonetici ve yetkili) ----------
+
+    private fun rotaPenceresi() {
+        val d = SesServisi.durum.value
+        if (!d.bagli) return Toast.makeText(this, "Rota yüklemek için önce sohbete bağlan", Toast.LENGTH_LONG).show()
+        val alan = EditText(this).apply {
+            tag = "rotaLinki"
+            hint = "Yandex ya da Google Haritalar yol tarifi linki"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            val pano = getSystemService(ClipboardManager::class.java).primaryClip
+            pano?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.contains("http") }?.let { setText(it) }
+        }
+        val kutu = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(alan) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Rota yükle")
+            .setMessage("Haritalar uygulamasında yol tarifi yap, Paylaş → Bağlantıyı kopyala de, buraya yapıştır.")
+            .setView(kutu)
+            .setPositiveButton("Herkese gönder") { _, _ -> rotaYukle(alan.text.toString()) }
+            .setNeutralButton("Rotalarım") { _, _ -> RotaIsleri.listeGoster(this, lifecycleScope) }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun rotaYukle(metin: String) {
+        if (metin.isBlank()) return
+        val d = SesServisi.durum.value
+        val ben = d.kisiler.firstOrNull { it.ben }
+        Toast.makeText(this, "Rota hazırlanıyor…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val sonuc = withContext(Dispatchers.IO) { Yol.hazirla(metin, ben?.kimlik.orEmpty(), getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getString("ad", "").orEmpty()) }
+            val r = sonuc.rota ?: return@launch Toast.makeText(this@HaritaActivity, sonuc.hata, Toast.LENGTH_LONG).show()
+            val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@HaritaActivity) { it.copy(rota = r) } }
+            Toast.makeText(
+                this@HaritaActivity,
+                when {
+                    hata != null -> "Olmadı: $hata"
+                    sonuc.yolaOturdu -> "Rota yola oturtuldu ve herkese gönderildi"
+                    else -> "Rota gönderildi (yol bulunamadı, duraklar düz çizgiyle birleşti)"
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    // ---------- Yardimcilar ----------
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun kutu(renk: Int, kose: Int) = GradientDrawable().apply { setColor(renk); cornerRadius = dp(kose).toFloat() }
+    private fun yazi(m: String, boy: Float, renk: Int, kalin: Boolean = false) = TextView(this).apply {
+        text = m
+        textSize = boy
+        setTextColor(renk)
+        typeface = Typeface.create(if (kalin) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+    }
+    private fun yuvarlak(isaret: String, aciklama: String, tikla: () -> Unit) = TextView(this).apply {
+        text = isaret
+        contentDescription = aciklama
+        textSize = 20f
+        gravity = Gravity.CENTER
+        setTextColor(BEYAZ)
+        elevation = dp(6).toFloat()
+        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ZEMIN) }, null)
+        setOnClickListener { tikla() }
+    }
+
+    override fun onStart() { super.onStart(); harita.onStart() }
+    override fun onResume() { super.onResume(); harita.onResume() }
+    override fun onPause() { harita.onPause(); super.onPause() }
+    override fun onStop() { harita.onStop(); super.onStop() }
+    override fun onLowMemory() { super.onLowMemory(); harita.onLowMemory() }
+    override fun onDestroy() { harita.onDestroy(); super.onDestroy() }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); harita.onSaveInstanceState(outState) }
+
+    companion object {
+        const val STIL = "https://tiles.openfreemap.org/styles/liberty"
+        const val ESKI_MS = 60_000L
+    }
+}

@@ -1,0 +1,63 @@
+name: VPN
+on:
+  push:
+    paths: ["sunucu/vpn/**", ".github/workflows/vpn.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Istemci icin sanal ag (VPN'e disaridan baglanan cihaz gibi)
+        run: |
+          sudo ip netns add ist
+          sudo ip link add veth-h type veth peer name veth-i
+          sudo ip link set veth-i netns ist
+          sudo ip addr add 192.168.77.1/24 dev veth-h; sudo ip link set veth-h up
+          sudo ip netns exec ist ip addr add 192.168.77.2/24 dev veth-i
+          sudo ip netns exec ist ip link set veth-i up; sudo ip netns exec ist ip link set lo up
+          sudo apt-get install -y -qq dnsutils >/dev/null
+      - name: Kurulum
+        run: sudo TEST=1 SIFRE=deneme-sifre-123 DIS_IP=192.168.77.1 bash sunucu/vpn/vpn-kur.sh
+      - name: Ikinci kez calistirma (bozmamali)
+        run: sudo TEST=1 SIFRE=deneme-sifre-123 DIS_IP=192.168.77.1 bash sunucu/vpn/vpn-kur.sh
+      - name: Reklam engelleme ve sifre
+        run: |
+          set -x
+          # listeler insin
+          for i in $(seq 1 60); do r=$(dig +short @10.8.0.1 doubleclick.net); [ "$r" = "0.0.0.0" ] && break; sleep 2; done
+          [ "$(dig +short @10.8.0.1 doubleclick.net)" = "0.0.0.0" ]
+          [ "$(dig +short @10.8.0.1 googleadservices.com)" = "0.0.0.0" ]
+          dig +short @10.8.0.1 github.com | grep -E '^[0-9]+\.'
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -u emre:deneme-sifre-123 http://10.8.0.1:$(cat /etc/wireguard/panel_port 2>/dev/null || sudo cat /etc/wireguard/panel_port)/control/status)" = 200 ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -u emre:yanlis http://10.8.0.1:$(cat /etc/wireguard/panel_port 2>/dev/null || sudo cat /etc/wireguard/panel_port)/control/status)" = 401 ]
+          curl -s -u emre:deneme-sifre-123 http://10.8.0.1:$(cat /etc/wireguard/panel_port 2>/dev/null || sudo cat /etc/wireguard/panel_port)/control/filtering/status | python3 -c "import json,sys; f=json.load(sys.stdin)['filters']; print([(x['name'],x['rules_count']) for x in f]); assert len(f)>=5"
+          # panel disaridan acik olmamali
+          ! curl -s -m 3 http://192.168.77.1:3000/ ; ! curl -s -m 3 http://192.168.77.1:80/ ; ! dig +short +time=2 +tries=1 @192.168.77.1 github.com | grep -E '^[0-9]'
+      - name: Telefon gibi VPN'e baglan
+        run: |
+          set -x
+          sudo vpn-ekle test-telefon | tail -3
+          sudo cat /etc/wireguard/kisiler/test-telefon.conf | sed 's/PrivateKey.*/PrivateKey = (gizli)/'
+          sudo wg-quick strip /etc/wireguard/kisiler/test-telefon.conf | sudo tee /tmp/ist.conf >/dev/null
+          sudo ip netns exec ist ip link add wg1 type wireguard
+          sudo ip netns exec ist wg setconf wg1 /tmp/ist.conf
+          sudo ip netns exec ist ip addr add 10.8.0.2/32 dev wg1
+          sudo ip netns exec ist ip link set wg1 up mtu 1280
+          sudo ip netns exec ist ip route add 10.8.0.1/32 dev wg1
+          sudo ip netns exec ist ip route add 1.1.1.1/32 dev wg1
+          sudo ip netns exec ist ping -c 3 10.8.0.1
+          # tunelden DNS: reklam engelli, normal site acik
+          [ "$(sudo ip netns exec ist dig +short @10.8.0.1 doubleclick.net)" = "0.0.0.0" ]
+          sudo ip netns exec ist dig +short @10.8.0.1 github.com | grep -E '^[0-9]+\.'
+          # tunelden internete cikis (sunucu uzerinden)
+          sudo ip netns exec ist curl -s -m 10 -o /dev/null -w '%{http_code}\n' https://1.1.1.1/
+          # panel VPN icinden acilir
+          [ "$(sudo ip netns exec ist curl -s -o /dev/null -w '%{http_code}' -u emre:deneme-sifre-123 http://10.8.0.1:$(cat /etc/wireguard/panel_port 2>/dev/null || sudo cat /etc/wireguard/panel_port)/control/status)" = 200 ]
+          sudo vpn-liste
+      - name: Cihaz silme
+        run: |
+          sudo vpn-sil test-telefon
+          ! sudo wg show wg0 | grep -q "allowed ips: 10.8.0.2"
+          ! sudo ip netns exec ist ping -c 2 -W 2 10.8.0.1
+          sudo vpn-ekle ikinci | tail -1

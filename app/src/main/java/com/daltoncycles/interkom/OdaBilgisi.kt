@@ -1,0 +1,112 @@
+package com.daltoncycles.interkom
+
+import org.json.JSONObject
+
+/**
+ * Odanin bilgisi (LiveKit oda metadata'si): liderin rotasi ve kalici yasak listesi.
+ * Eski surumler sadece rotayi (v=1) yaziyordu; o da okunur.
+ */
+data class OdaBilgisi(
+    val rota: RotaBilgisi? = null,
+    /** kimlik -> ad */
+    val yasak: Map<String, String> = emptyMap(),
+    /** Yasak listesi bu bilgide var mi (yonetici yonetiyor mu). Bossa yasakli telefon kendi kaydina guvenir. */
+    val yasakVar: Boolean = false,
+) {
+    fun yaz(): String = JSONObject()
+        .put("v", 2)
+        .put("rota", rota?.let { JSONObject(Rota.jsonla(it)) } ?: JSONObject.NULL)
+        .put("yasak", JSONObject().apply { yasak.forEach { (k, a) -> put(k, a) } })
+        .toString()
+
+    companion object {
+        fun coz(s: String?): OdaBilgisi {
+            if (s.isNullOrBlank()) return OdaBilgisi()
+            return try {
+                val j = JSONObject(s)
+                when (j.optInt("v")) {
+                    1 -> OdaBilgisi(rota = Rota.jsondan(s))
+                    2 -> {
+                        val y = j.optJSONObject("yasak")
+                        OdaBilgisi(
+                            rota = j.optJSONObject("rota")?.let { Rota.jsondan(it.toString()) },
+                            yasak = y?.keys()?.asSequence()?.associateWith { y.optString(it) }.orEmpty(),
+                            yasakVar = y != null,
+                        )
+                    }
+                    else -> OdaBilgisi()
+                }
+            } catch (e: Exception) {
+                OdaBilgisi()
+            }
+        }
+    }
+}
+
+/** Interkomdan ya da ekrandan tek dokunusla gonderilen hazir mesajlar. */
+object HizliMesaj {
+    val liste = listOf(
+        "Benzin lazım",
+        "Mola verelim",
+        "Yolda tehlike var",
+        "Beni bekleyin",
+        "Yavaşlayın",
+        "Polis var",
+    )
+
+    fun json(i: Int) = JSONObject().put("t", "m").put("i", i).toString()
+}
+
+/**
+ * Geride kalma: liderden esik metreden fazla uzakta sure kadar kalinca GERIDE,
+ * sonra geriDonus metrenin altina inince YETISTI. Sinyal yoksa (mesafe null) durum degismez.
+ */
+class GerideKontrol(
+    private val esik: Double = 1500.0,
+    private val geriDonus: Double = 800.0,
+    private val sureMs: Long = 30_000,
+) {
+    enum class Olay { GERIDE, YETISTI }
+
+    private var uzakBaslangic: Long? = null
+    var geride = false
+        private set
+
+    fun guncelle(mesafe: Double?, t: Long): Olay? {
+        if (mesafe == null) return null
+        if (!geride) {
+            if (mesafe > esik) {
+                val b = uzakBaslangic ?: t.also { uzakBaslangic = it }
+                if (t - b >= sureMs) {
+                    geride = true
+                    return Olay.GERIDE
+                }
+            } else {
+                uzakBaslangic = null
+            }
+        } else if (mesafe < geriDonus) {
+            geride = false
+            uzakBaslangic = null
+            return Olay.YETISTI
+        }
+        return null
+    }
+}
+
+/** Oda bilgisini (rota + yasak listesi) birlikte yazar; biri degisirken digeri kaybolmaz. */
+object OdaYazici {
+    /** IO is parcaciginda cagrilmali. Hata metni ya da basariyla null doner. */
+    fun yaz(ctx: android.content.Context, degistir: (OdaBilgisi) -> OdaBilgisi): String? {
+        if (!SesServisi.durum.value.bagli) return "önce sohbete bağlan"
+        val g = Giris.kayitli(ctx) ?: return "giriş yok"
+        val ad = ctx.getSharedPreferences(Giris.KAYIT, android.content.Context.MODE_PRIVATE).getString("ad", "").orEmpty()
+        val jeton = when (g) {
+            is Giris.Yonetici -> g.jeton(ad, "y-oda")
+            is Giris.Uye -> if (g.yetkili) g.jeton else return "bu işlem için yetkin yok"
+        }
+        val yeni = degistir(SesServisi.odaBilgisi.value).copy(yasakVar = true)
+        val hata = Yonetim.odaBilgisi(Adres.etkin(ctx, g.sunucu), jeton, yeni.yaz())
+        if (hata == null) SesServisi.odaBilgisi.value = yeni
+        return hata
+    }
+}

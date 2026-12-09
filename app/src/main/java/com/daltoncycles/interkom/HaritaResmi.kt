@@ -1,0 +1,122 @@
+package com.daltoncycles.interkom
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Typeface
+import android.util.Log
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.Style
+import org.maplibre.android.snapshotter.MapSnapshot
+import org.maplibre.android.snapshotter.MapSnapshotter
+
+/**
+ * Haritanin fotografini ceker: rota, duraklar, kisiler ve sen.
+ * Android Auto muzik ekraninda kapak resmi olarak gosterilir.
+ */
+class HaritaResmi(private val ctx: Context) {
+    private var cekici: MapSnapshotter? = null
+    private var bolgeModu = false
+    private val cizim = HaritaCizim(ctx)
+
+    /** Gosterilecek bir sey var mi (rota ya da baskalarinin konumu). */
+    fun gerekli() = SesServisi.rota.value != null || SesServisi.konumlar.value.isNotEmpty()
+
+    /** Ana is parcaciginda cagrilmali. Sonuc ana is parcaciginda gelir. */
+    fun cek(kenar: Int, sonuc: (Bitmap?) -> Unit) {
+        MapLibre.getInstance(ctx)
+        val ben = KonumTakip.benim.value
+        val cerceve = cizim.cerceve()
+        val kamera: CameraPosition? = when {
+            ben != null -> CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(13.0).build()
+            cerceve != null -> null
+            else -> {
+                val k = SesServisi.konumlar.value.values.firstOrNull()?.nokta ?: return sonuc(null)
+                CameraPosition.Builder().target(LatLng(k.lat, k.lon)).zoom(13.0).build()
+            }
+        }
+        // Cekici bir kez kurulur (harita stili her seferinde yeniden inmesin), sonra sadece kamera degisir.
+        val bolge = kamera == null
+        if (cekici != null && bolgeModu != bolge) birak()
+        val c = cekici ?: MapSnapshotter(
+            ctx,
+            MapSnapshotter.Options(kenar, kenar).withPixelRatio(1f).withLogo(false)
+                .withStyleBuilder(Style.Builder().fromUri(HaritaActivity.STIL)).apply {
+                    if (kamera != null) withCameraPosition(kamera) else withRegion(genislet(cerceve!!))
+                },
+        ).also { cekici = it; bolgeModu = bolge }
+        if (kamera != null) c.setCameraPosition(kamera) else c.setRegion(genislet(cerceve!!))
+        c.start({ foto -> sonuc(isle(foto, kenar)) }, { hata ->
+            Log.w("Daltoncycles", "harita resmi alinamadi: $hata")
+            sonuc(null)
+        })
+    }
+
+    fun birak() {
+        cekici?.cancel()
+        cekici = null
+    }
+
+    private fun genislet(b: LatLngBounds): LatLngBounds {
+        val dLat = (b.latitudeSpan * 0.12).coerceAtLeast(0.003)
+        val dLon = (b.longitudeSpan * 0.12).coerceAtLeast(0.003)
+        return LatLngBounds.from(b.latitudeNorth + dLat, b.longitudeEast + dLon, b.latitudeSouth - dLat, b.longitudeWest - dLon)
+    }
+
+    private fun isle(foto: MapSnapshot, kenar: Int): Bitmap {
+        val sonuc = Bitmap.createBitmap(kenar, kenar, Bitmap.Config.RGB_565)
+        val c = Canvas(sonuc)
+        c.drawBitmap(foto.bitmap, 0f, 0f, null)
+        val o = kenar / 384f
+        fun nokta(n: Nokta): PointF = foto.pixelForLatLng(LatLng(n.lat, n.lon))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val r = SesServisi.rota.value
+        if (r != null && r.cizgi.size >= 2) {
+            val yol = Path()
+            r.cizgi.forEachIndexed { i, n -> val q = nokta(n); if (i == 0) yol.moveTo(q.x, q.y) else yol.lineTo(q.x, q.y) }
+            p.style = Paint.Style.STROKE
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+            p.color = Color.parseColor("#0E0F14"); p.strokeWidth = 9 * o; c.drawPath(yol, p)
+            p.color = Color.parseColor("#FFC93C"); p.strokeWidth = 5.5f * o; c.drawPath(yol, p)
+            p.style = Paint.Style.FILL
+            r.duraklar.forEachIndexed { i, n ->
+                val q = nokta(n)
+                val yazi = if (i == 0) "B" else if (i == r.duraklar.size - 1) "V" else "$i"
+                p.color = Color.parseColor("#FFC93C"); c.drawCircle(q.x, q.y, 11 * o, p)
+                p.color = Color.parseColor("#0E0F14"); c.drawCircle(q.x, q.y, 8.5f * o, p)
+                yaziYaz(c, yazi, q.x, q.y, 10 * o, Color.parseColor("#FFC93C"))
+            }
+        }
+        for ((ad, n, renk) in cizim.kisiOzellikleri()) {
+            val q = nokta(n)
+            p.style = Paint.Style.FILL
+            p.color = Color.parseColor("#0E0F14"); c.drawCircle(q.x, q.y, 15 * o, p)
+            p.color = Color.parseColor(renk); c.drawCircle(q.x, q.y, 12.5f * o, p)
+            yaziYaz(c, ad.take(1).uppercase(), q.x, q.y, 13 * o, Color.parseColor("#0E0F14"))
+            // ad etiketi
+            val yp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * o; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
+            val g = yp.measureText(ad) + 10 * o
+            val ust = q.y + 17 * o
+            p.color = Color.parseColor("#0E0F14")
+            c.drawRoundRect(q.x - g / 2, ust, q.x + g / 2, ust + 17 * o, 8 * o, 8 * o, p)
+            yaziYaz(c, ad, q.x, ust + 8.5f * o, 12 * o, Color.WHITE)
+        }
+        return sonuc
+    }
+
+    private fun yaziYaz(c: Canvas, yazi: String, x: Float, y: Float, boy: Float, renk: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = renk; textSize = boy; textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        c.drawText(yazi, x, y - (p.descent() + p.ascent()) / 2, p)
+    }
+}

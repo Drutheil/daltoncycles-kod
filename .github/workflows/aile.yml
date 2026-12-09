@@ -1,0 +1,33 @@
+name: Aile
+on:
+  push:
+    paths: ['sunucu/aile/**', '.github/workflows/aile.yml']
+  workflow_dispatch:
+jobs:
+  kur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kurulum betigi (gercek systemd ile)
+        run: |
+          sudo mkdir -p /etc/livekit && printf "keys:\n  ESKI: baska\n" | sudo tee /etc/livekit/eski.yaml >/dev/null
+          printf 'port: 7880\nkeys:\n  "APIdeneme": "gizli123"  # yorum\n' | sudo tee /etc/livekit/ayar.yaml > /dev/null
+          sudo chmod 600 /etc/livekit/ayar.yaml
+          sudo AILE_PY=$PWD/sunucu/aile/aile.py bash sunucu/aile/aile-kur.sh
+          systemctl status daltoncycles-aile --no-pager | head -5
+          ps -o user= -C python3
+      - name: Uctan uca
+        run: |
+          python3 - <<'PY'
+          import base64,hashlib,hmac,json,time,urllib.request
+          def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          h=b64(b'{"alg":"HS256","typ":"JWT"}'); g=b64(json.dumps({"iss":"APIdeneme","sub":"u-1","name":"Emre","exp":int(time.time())+600}).encode())
+          j=f"{h}.{g}."+b64(hmac.new(b"gizli123",f"{h}.{g}".encode(),hashlib.sha256).digest())
+          def post(y,d): return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8090"+y,json.dumps(d).encode(),{"Content-Type":"application/json"})).read())
+          c=post("/ac",{"jeton":j}); post("/k/"+c["kod"],{"yaz":c["yaz"],"a":41,"o":29,"h":10})
+          v=json.loads(urllib.request.urlopen("http://127.0.0.1:8090/v/"+c["kod"]).read()); assert v["a"]==41 and v["ad"]=="Emre", v
+          print("KURULUM TAMAM", v)
+          PY
+      - name: Yeniden kurulum (guncelleme) bozmaz
+        run: sudo AILE_PY=$PWD/sunucu/aile/aile.py bash sunucu/aile/aile-kur.sh

@@ -1,0 +1,38 @@
+name: TLS
+on:
+  push:
+    paths: ["sunucu/tls/**", ".github/workflows/tls.yml"]
+  workflow_dispatch:
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ses sunucusu ve aile sayfasi
+        run: |
+          curl -sSL https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz | tar xz livekit-server
+          nohup ./livekit-server --dev --bind 127.0.0.1 > lk.log 2>&1 &
+          nohup python3 sunucu/aile/aile.py --port 8090 --ayar /yok --anahtar devkey:secret --durum /tmp/ad > aile.log 2>&1 &
+          sleep 4; curl -fsS http://127.0.0.1:7880/ && curl -fsS http://127.0.0.1:8090/saglik
+      - name: Sertifika kurulumu (test sertifikasi)
+        run: sudo TEST_HOST=daltoncycles.test bash sunucu/tls/tls-kur.sh
+      - name: Sifreli baglanti denemesi
+        run: |
+          H=daltoncycles.test
+          R="--resolve $H:443:127.0.0.1 --resolve $H:8443:127.0.0.1"
+          curl -k $R -fsS https://$H/ | grep -q OK
+          curl -k $R -fsS https://$H:8443/saglik | grep -q aile
+          TOK=$(python3 -c "
+          import base64,hmac,hashlib,json,time
+          b=lambda x: base64.urlsafe_b64encode(x).rstrip(b'=').decode()
+          h=b(json.dumps({'alg':'HS256','typ':'JWT'}).encode()); n=int(time.time())
+          g=b(json.dumps({'iss':'devkey','sub':'t1','nbf':n-60,'exp':n+600,'video':{'roomJoin':True,'room':'daltoncycles'}}).encode())
+          print(h+'.'+g+'.'+b(hmac.new(b'secret',(h+'.'+g).encode(),hashlib.sha256).digest()))")
+          curl -k $R -fsS "https://$H/rtc/validate?access_token=$TOK"; echo
+          curl -k $R -si --http1.1 --max-time 4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "https://$H/rtc?access_token=$TOK&protocol=15" | tee ws.txt | head -3 || true
+          grep -q "101" ws.txt
+          echo "SIFRELI BAGLANTI CALISIYOR"
+      - name: Hata kaydi
+        if: failure()
+        run: tail -30 lk.log; tail -20 aile.log; sudo journalctl -u caddy -n 40 --no-pager; cat /etc/caddy/Caddyfile

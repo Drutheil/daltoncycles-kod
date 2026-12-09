@@ -1,0 +1,67 @@
+name: APK
+on:
+  push:
+    paths-ignore: ['sunucu/vpn/**', 'sunucu/*.cs', 'sunucu/*.csproj', '.github/workflows/sunucu.yml', '.github/workflows/vpn.yml', '.github/workflows/aile.yml', '.github/workflows/asistan.yml', 'sunucu/asistan/asistan-kur.sh', 'video/**', '.github/workflows/seslendirme.yml', 'sunucu/guvenlik/**', '.github/workflows/guvenlik.yml', 'sunucu/tls/**', '.github/workflows/tls.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imza anahtarini ac
+        env: { IMZA: "${{ secrets.IMZA_SIFRESI }}" }
+        run: |
+          if [ -n "$IMZA" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/imza.enc -out app/test.keystore -pass env:IMZA && echo "imza anahtari hazir"
+          else
+            echo "IMZA_SIFRESI tanimli degil: deneme imzasiyla derlenecek, yayin yapilmayacak"
+          fi
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Derle ve birim testi
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Emulator izni
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Deneme sunucusu
+        run: |
+          curl -sSL https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz | tar xz livekit-server
+          IP=$(hostname -I | awk '{print $1}'); echo "sunucu ip: $IP"
+          nohup ./livekit-server --dev --bind 0.0.0.0 --node-ip $IP > sunucu.log 2>&1 &
+          nohup python3 sunucu/aile/aile.py --port 8090 --ayar /yok --anahtar devkey:secret --durum /tmp/aile-durum > aile.log 2>&1 &
+          python3 -m venv /tmp/av && /tmp/av/bin/pip install -q livekit numpy
+          nohup /tmp/av/bin/python sunucu/asistan/test_asistan.py --sadece-sahte --groq-port 18099 > sahte.log 2>&1 &
+          echo -n test-anahtar > /tmp/groq.txt
+          RUST_LOG=error nohup /tmp/av/bin/python sunucu/asistan/asistan.py --anahtar devkey:secret --sunucu ws://127.0.0.1:7880 --groq-dosya /tmp/groq.txt --groq-adres http://127.0.0.1:18099 > asistan.log 2>&1 &
+      - name: Aile sayfasi (tarayicida)
+        run: |
+          pip install -q playwright && python3 -m playwright install --with-deps chromium > /dev/null
+          python3 .github/aile_sayfa.py
+      - name: Telefonda baglanti testi
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: (for i in 1 2 3; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest --rerun-tasks || exit 1; done && adb pull /data/local/tmp/1-giris.png && adb pull /data/local/tmp/2-sohbet.png && adb pull /data/local/tmp/3-mikrofon-kapali.png && adb pull /data/local/tmp/4-ayarlar.png && for f in 0-karsilama 29-alt-menu 30-grup-radari 27-kaza-prova 19-fisilti 20-ayarlar-yol 21-aile 24-rota-bitir 25-rotalarim 26-asistan 17-hizli-mesaj 18-yasaklilar 14-kaza-geri-sayim 15-acil-uyari 16-acil-harita 4f-buyuk-yazi 11-harita 12-arac-harita 13-kapak-harita 4e-gurultu 4d-tasima 5b-davet-adimlari 4c-ayarlar-yonetici 4b-yonetici-girisi 10-cikarildi 5a-sunucu-acik 5-yonetici 6-uye-giris 7-gosterge 8-bildirim 9-yorunge; do adb pull /data/local/tmp/$f.png; done && bash .github/arama.sh && bash .github/stres.sh && gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.GuncellemeTest -Pandroid.testInstrumentationRunnerArguments.guncelleme=1 && adb logcat -d | grep GUNCELLEME_TAMAM) || { adb logcat -d -b crash; adb logcat -d | grep -E "Daltoncycles|AndroidRuntime|FATAL|DEBUG |Room|RTCEngine|SignalClient|PeerConnection|LKLog|livekit" | grep -v "anons sesi" | tail -250; exit 1; }
+      - name: Hata kaydi
+        if: failure()
+        run: tail -60 sunucu.log; tail -30 aile.log; tail -30 asistan.log; cat app/build/outputs/androidTest-results/connected/debug/*.xml | head -80 || true
+      - name: APK yayinla
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gradle --no-daemon assembleDebug -Pdagitim
+          cp app/build/outputs/apk/debug/app-debug.apk daltoncycles.apk
+          ls -la daltoncycles.apk
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1); if "$AAPT" dump badging daltoncycles.apk | grep -q "application-debuggable"; then echo "dagitim APK hata ayiklanabilir olmamali"; exit 1; fi; echo "dagitim APK: debuggable kapali"
+          # Sadece gercek anahtarla imzalandiysa yayinla (yoksa telefonlarda guncelleme kurulmaz)
+          IMZACI=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          PARMAK=$("$IMZACI" verify --print-certs daltoncycles.apk | grep -m1 "SHA-256 digest" | awk '{print $NF}')
+          echo "imza: $PARMAK"
+          if [ "$PARMAK" != "39c75e4dbd3ab0f748507db2fcb2839e55d1e819a8971ca2d573b66257126abc" ]; then echo "Gercek imza degil, yayin atlandi"; exit 0; fi
+          gh release create "v2.17-${{ github.run_number }}" daltoncycles.apk *.png --title "Daltoncycles ${{ github.run_number }}" --notes "Android kurulum dosyasi"

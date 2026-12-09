@@ -1,0 +1,46 @@
+name: Sunucu
+on:
+  push:
+    paths: ['sunucu/**', '!sunucu/vpn/**', '.github/workflows/sunucu.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sunucu:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Derle
+        run: dotnet build sunucu/DaltoncyclesSunucu.csproj -c Release -o cikti
+      - name: LiveKit sunucusu ve deneme ayari
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_windows_amd64.zip -OutFile lk.zip
+          Expand-Archive lk.zip -DestinationPath lk
+          Copy-Item (Get-ChildItem lk -Recurse -Filter livekit-server.exe | Select-Object -First 1).FullName cikti/
+          $ayar = @(
+            'port: 7880',
+            'rtc:',
+            '  tcp_port: 7881',
+            '  udp_port: 7882',
+            '  use_external_ip: false',
+            'keys:',
+            '  denemeanahtar: denemegizlidenemegizlidenemegizli123',
+            'logging:',
+            '  level: info'
+          )
+          Set-Content cikti/ayar.yaml $ayar
+          Get-ChildItem cikti
+      - name: Deneme
+        shell: pwsh
+        run: |
+          $p = Start-Process cikti/DaltoncyclesSunucu.exe -ArgumentList '--deneme' -PassThru -Wait
+          Get-Content cikti/deneme.txt
+          if (Test-Path cikti/sunucu.log) { Get-Content cikti/sunucu.log -Tail 15 }
+          exit $p.ExitCode
+      - name: Yayinla
+        env: { GH_TOKEN: "${{ github.token }}" }
+        shell: pwsh
+        run: |
+          gh release create "sunucu-${{ github.run_number }}" cikti/DaltoncyclesSunucu.exe cikti/menu.png cikti/simge.png cikti/deneme.txt --title "Sunucu programi ${{ github.run_number }}" --notes "Daltoncycles sunucu tepsi programi"

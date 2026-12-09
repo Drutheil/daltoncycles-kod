@@ -1,0 +1,50 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "com.daltoncycles.interkom"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.daltoncycles.interkom"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 34
+        versionName = "2.23"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Telefona dagitilan surumde sadece telefon islemcileri: dosya yarisina iner.
+        if (project.hasProperty("dagitim")) {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+    }
+    // Sabit imza: yeni surum eskisinin ustune kurulabilsin.
+    signingConfigs {
+        // Gercek imza anahtari depoda sifreli (imza.enc); CI'da gizli sifreyle acilir. Yoksa varsayilan deneme imzasi.
+        getByName("debug") { if (file("test.keystore").exists()) storeFile = file("test.keystore") }
+    }
+    buildTypes {
+        // Telefona dagitilan surum hata ayiklanamaz: USB ile baglanan biri uygulama verilerini (davet, yonetici anahtari) okuyamasin.
+        getByName("debug") { if (project.hasProperty("dagitim")) isDebuggable = false }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+dependencies {
+    implementation("androidx.car.app:app:1.4.0")
+    implementation("androidx.media:media:1.7.0")
+    implementation("org.maplibre.gl:android-sdk:11.8.0")
+    implementation("io.livekit:livekit-android:2.31.0")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}

@@ -1,0 +1,38 @@
+name: Asistan
+on:
+  push:
+    paths: ['sunucu/asistan/**', '.github/workflows/asistan.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ses sunucusu
+        run: |
+          curl -sSL https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz | tar xz livekit-server
+          sudo mkdir -p /etc/livekit
+          printf 'port: 7880\nkeys:\n  devkey: secret\n' | sudo tee /etc/livekit/ayar.yaml > /dev/null
+          nohup ./livekit-server --config /etc/livekit/ayar.yaml --bind 127.0.0.1 --node-ip 127.0.0.1 > sunucu.log 2>&1 &
+          nohup python3 sunucu/asistan/test_asistan.py --sadece-sahte --groq-port 18098 > sahte.log 2>&1 &
+          sleep 2
+      - name: Kurulum betigi (gercek Piper sesiyle, sahte Groq)
+        run: |
+          sudo GROQ_ANAHTAR=test-anahtar GROQ_ADRES=http://127.0.0.1:18098 ASISTAN_PY=$PWD/sunucu/asistan/asistan.py bash sunucu/asistan/asistan-kur.sh
+          systemctl is-active daltoncycles-asistan
+          curl -fsS http://127.0.0.1:8091/saglik
+          ps -o user=,rss=,cmd= -C python | grep asistan || true
+      - name: Uctan uca (gercek ses, sahte Groq)
+        run: |
+          sudo systemctl stop daltoncycles-asistan
+          V=/opt/daltoncycles-asistan/venv/bin/python
+          echo -n test-anahtar > /tmp/groq.txt
+          RUST_LOG=error nohup $V sunucu/asistan/asistan.py --anahtar devkey:secret --sunucu ws://127.0.0.1:7880 --ses /opt/daltoncycles-asistan/ses/tr_TR-dfki-medium.onnx --groq-dosya /tmp/groq.txt --groq-adres http://127.0.0.1:18099 > asistan.log 2>&1 &
+          sleep 6
+          RUST_LOG=error timeout 300 $V sunucu/asistan/test_asistan.py --groq-port 18099
+      - name: Kayitlar
+        if: always()
+        run: |
+          grep -v libwebrtc asistan.log | tail -40 || true
+          sudo journalctl -u daltoncycles-asistan -n 30 --no-pager || true

@@ -1,0 +1,8 @@
+.gradle/
+build/
+app/build/
+local.properties
+video/ss/
+video/ses/
+video/cikti/
+app/test.keystore
