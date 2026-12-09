@@ -26,6 +26,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
     private var sonHizSorgu = 0L
     private var hizSorguYeri: Nokta? = null
     private var sonHava = 0L
+    private var havaYeri: Nokta? = null
     private val havaSoylendi = mutableMapOf<String, Long>()
 
     suspend fun calis() {
@@ -104,9 +105,11 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         } else if (hiz < 5f && simdi - sonHizSorgu > 300_000) {
             hizSiniri.value = null
         }
-        // Hava: 10 dakikada bir, bulunulan yer ve rotada ~20 km ileri
-        if (n != null && kayit.getBoolean(HAVA_ACIK, true) && simdi - sonHava > 600_000) {
+        // Hava: 5 dakikada bir ya da 4 km yol alinca (en sik 2 dakikada bir); bulunulan yer ve rotada ~20 km ileri
+        val yolAldi = havaYeri?.let { Rota.mesafe(it, n ?: it) >= 4000 } ?: true
+        if (n != null && kayit.getBoolean(HAVA_ACIK, true) && (simdi - sonHava > 300_000 || (yolAldi && simdi - sonHava > 120_000))) {
             sonHava = simdi
+            havaYeri = n
             val burasi = withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.uyarilar(Hava.ayristir(it)) }.orEmpty()
             val ileri = ileriNokta(n, 20_000.0)
             val oralar = if (ileri != null) withContext(Dispatchers.IO) { getir(Hava.adres(ileri), 10_000) }

@@ -123,6 +123,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var kisiListe: LinearLayout
     private var acikSayfa: View? = null
     private lateinit var hizYazi: TextView
+    private lateinit var ortaAlan: FrameLayout
+    private var anaHarita: AnaHarita? = null
+    private var etkin = false
     private lateinit var kazaBaslik: TextView
     private lateinit var kazaHalka: GeriSayimHalkasi
     private lateinit var kazaIpucu: TextView
@@ -225,6 +228,7 @@ class MainActivity : ComponentActivity() {
 
         // Orta: yorunge ya da karsilama
         val orta = FrameLayout(this)
+        ortaAlan = orta
         yorunge = Yorunge(this).apply { tag = "yorunge" }
         orta.addView(yorunge, FrameLayout.LayoutParams(DOLU, DOLU))
         karsilama = dikey().apply {
@@ -437,7 +441,13 @@ class MainActivity : ComponentActivity() {
                 launch { SesServisi.kaza.collect { kazaGoster(it) } }
                 launch { SesServisi.acil.collect { acilGoster(it) } }
                 launch { SesServisi.cikis.collect { if (it > acilis) finishAndRemoveTask() } }
-                launch { while (true) { hizGoster(); radarGuncelle(); kotlinx.coroutines.delay(1000) } }
+                launch {
+                    while (true) {
+                        hizGoster(); radarGuncelle()
+                        anaHarita?.takeIf { it.kutu.visibility == View.VISIBLE }?.guncelle()
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
                 launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it) } }
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
                 launch { SesServisi.fisildayan.collect { fisiltiGoster() } }
@@ -515,6 +525,8 @@ class MainActivity : ComponentActivity() {
             k.edit().putBoolean(SesServisi.YOLCU, a).apply()
             uyar(if (a) "Konumun paylaşılmıyor, haritada görünmüyorsun" else "Konumun gruptakilere gösteriliyor")
         }, olcu(DOLU, SAR, ust = 8))
+        addView(anahtarSatiri("Ana ekranda harita", "Bağlıyken ana ekranın ortasında seni ve grubu gösteren sürüş haritası",
+            "anaHaritaAcik", k.getBoolean(ANA_HARITA, true)) { a -> k.edit().putBoolean(ANA_HARITA, a).apply(); goster(SesServisi.durum.value) }, olcu(DOLU, SAR, ust = 12))
         addView(dugme("🗺  Rotalarım (favoriler ve geçmiş)", YUZEY, BEYAZ, 14f) { RotaIsleri.listeGoster(this@MainActivity, lifecycleScope) }
             .apply { tag = "rotalarim" }, olcu(DOLU, dp(48), ust = 12))
 
@@ -1334,7 +1346,23 @@ class MainActivity : ComponentActivity() {
         asistanGoster()
         val hosgeldin = g == null && !d.acik
         karsilama.visibility = if (hosgeldin) View.VISIBLE else View.GONE
-        yorunge.visibility = if (hosgeldin) View.INVISIBLE else View.VISIBLE
+        // Bagliyken ortada surus haritasi (ayarlardan kapatilabilir)
+        val haritaGoster = d.acik && !hosgeldin && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
+        if (haritaGoster && anaHarita == null) {
+            anaHarita = try {
+                AnaHarita(this, null).also { h ->
+                    ortaAlan.addView(h.kutu, 0, FrameLayout.LayoutParams(DOLU, DOLU).apply { setMargins(0, dp(6), 0, dp(6)) })
+                    h.onStart()
+                    if (etkin) h.onResume()
+                }
+            } catch (e: Throwable) {
+                android.util.Log.w("Daltoncycles", "ana harita açılamadı: $e")
+                null
+            }
+        }
+        anaHarita?.kutu?.visibility = if (haritaGoster) View.VISIBLE else View.GONE
+        val haritada = haritaGoster && anaHarita != null
+        yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
 
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
         buyukAd.text = when {
@@ -1638,8 +1666,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); anaHarita?.onStart() }
+    override fun onPause() { etkin = false; anaHarita?.onPause(); super.onPause() }
+    override fun onStop() { anaHarita?.onStop(); super.onStop() }
+    override fun onLowMemory() { super.onLowMemory(); anaHarita?.onLowMemory() }
+    override fun onDestroy() { anaHarita?.onDestroy(); super.onDestroy() }
+
     override fun onResume() {
         super.onResume()
+        etkin = true
+        anaHarita?.onResume()
         val n = davetSiradaki
         if (n >= 0) {
             davetSiradaki = -1
@@ -1941,6 +1977,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ALT_MENU = 68
         const val BOLUM = "bolumBaslik"
+        const val ANA_HARITA = "ana_harita"
         const val DOLU = LinearLayout.LayoutParams.MATCH_PARENT
         const val SAR = LinearLayout.LayoutParams.WRAP_CONTENT
 

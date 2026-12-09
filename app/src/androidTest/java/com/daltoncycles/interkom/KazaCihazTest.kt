@@ -74,6 +74,14 @@ class KazaCihazTest {
         bekle("baglanma") { SesServisi.durum.value.bagli }
 
         ActivityScenario.launch(MainActivity::class.java).use { ekran ->
+            // 0) Bagliyken ana ekranda surus haritasi
+            Thread.sleep(4000)
+            ekran.onActivity {
+                val h = it.window.decorView.findViewWithTag<View>("anaHarita")
+                assertTrue("ana ekranda harita olmali", h != null && h.isShown && h.height > 200)
+                assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
+            }
+            kabuk("screencap -p /data/local/tmp/31-ana-harita.png")
             // 1) Kaza algilandi -> geri sayim -> İyiyim ile iptal
             ins.runOnMainSync { SesServisi.tetikle!!() }
             bekle("geri sayim", 5) { SesServisi.kaza.value?.gonderildi == false }
