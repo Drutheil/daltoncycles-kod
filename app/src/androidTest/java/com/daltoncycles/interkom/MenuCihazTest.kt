@@ -43,14 +43,24 @@ class MenuCihazTest {
             // Grup radari: kim onde, kim geride
             val eskiBen = KonumTakip.benim.value
             val simdi = System.currentTimeMillis()
-            KonumTakip.benim.value = Nokta(41.0, 29.0)
-            SesServisi.konumlar.value = mapOf(
-                "u-a" to Konum("Ahmet", Nokta(41.011, 29.004), 0f, simdi),
-                "u-m" to Konum("Murat", Nokta(41.03, 28.985), 0f, simdi),
-                "u-v" to Konum("Veli", Nokta(40.985, 28.995), 0f, simdi),
-            )
+            fun konumlariKoy() {
+                KonumTakip.benim.value = Nokta(41.0, 29.0)
+                SesServisi.konumlar.value = mapOf(
+                    "u-a" to Konum("Ahmet", Nokta(41.011, 29.004), 0f, simdi),
+                    "u-m" to Konum("Murat", Nokta(41.03, 28.985), 0f, simdi),
+                    "u-v" to Konum("Veli", Nokta(40.985, 28.995), 0f, simdi),
+                )
+            }
+            konumlariKoy()
             e.onActivity { it.window.decorView.findViewWithTag<View>("menu-grup").performClick() }
-            Thread.sleep(1500)
+            // Onceki testten kalan servis konumlari ezebilir: radar dolana kadar yeniden koy (en cok 8 sn)
+            var dolu = false
+            for (i in 0 until 16) {
+                Thread.sleep(500)
+                e.onActivity { dolu = it.window.decorView.findViewWithTag<View>("grupRadari").contentDescription?.toString()?.contains("Veli") == true }
+                if (dolu) break
+                konumlariKoy()
+            }
             e.onActivity {
                 val r = it.window.decorView.findViewWithTag<View>("grupRadari")
                 assertTrue("radar gorunmeli", r.isShown)
