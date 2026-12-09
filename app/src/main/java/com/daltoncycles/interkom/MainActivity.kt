@@ -573,6 +573,9 @@ class MainActivity : ComponentActivity() {
             "hizSiniriAcik", k.getBoolean(YolIzleyici.HIZ_ACIK, true)) { a -> k.edit().putBoolean(YolIzleyici.HIZ_ACIK, a).apply() }, olcu(DOLU, SAR, ust = 12))
         addView(anahtarSatiri("Hava durumu uyarısı", "Bir saat içinde yağmur, kuvvetli rüzgar, sis ya da buzlanma varsa söyler; rota varsa 20 km ilerisine de bakar.",
             "havaAcik", k.getBoolean(YolIzleyici.HAVA_ACIK, true)) { a -> k.edit().putBoolean(YolIzleyici.HAVA_ACIK, a).apply() }, olcu(DOLU, SAR, ust = 12))
+        lateinit var owmD: TextView
+        owmD = dugme(owmYazi(), YUZEY, BEYAZ, 14f) { owmSor(owmD) }.apply { tag = "owmDugme" }
+        addView(owmD, olcu(DOLU, SAR, ust = 8))
 
         // Akilli saat
         addView(etiket("AKILLI SAAT"), olcu(DOLU, SAR, ust = 22))
@@ -1664,6 +1667,43 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             davetAdimGonder(0)
         }
+    }
+
+    private fun owmYazi(): String {
+        val var_ = !getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getString(YolIzleyici.OWM_ANAHTAR, null).isNullOrBlank()
+        return if (var_) "🌦  OpenWeatherMap anahtarı girili ✓" else "🌦  OpenWeatherMap anahtarı gir (isteğe bağlı)"
+    }
+
+    /** Anahtar telefonda saklanir, sohbete/sunucuya gitmez. Kaydetmeden once dener. */
+    private fun owmSor(d: TextView) {
+        val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
+        val kutu = EditText(this).apply {
+            hint = "API anahtarı"; isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setText(k.getString(YolIzleyici.OWM_ANAHTAR, ""))
+        }
+        android.app.AlertDialog.Builder(this).setTitle("OpenWeatherMap")
+            .setMessage("Anahtar girersen hava uyarıları OpenWeatherMap'ten gelir: dakikalık yağmur ve Meteoroloji'nin resmi uyarıları. Boş bırakırsan ücretsiz Open-Meteo kullanılır.")
+            .setView(kutu)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val a = kutu.text.toString().trim()
+                if (a.isEmpty()) { k.edit().remove(YolIzleyici.OWM_ANAHTAR).apply(); d.text = owmYazi(); uyar("Open-Meteo kullanılacak"); return@setPositiveButton }
+                uyar("Anahtar deneniyor…")
+                lifecycleScope.launch {
+                    val sonuc = withContext(Dispatchers.IO) {
+                        try {
+                            val b = (java.net.URL(Owm.adres(Nokta(41.01, 28.98), a)).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
+                            val kod = b.responseCode
+                            if (kod == 200 && Owm.ayristir(b.inputStream.bufferedReader().readText()).isNotEmpty()) "tamam" else "kod $kod"
+                        } catch (e: Exception) { "bağlantı yok" }
+                    }
+                    if (sonuc == "tamam") {
+                        k.edit().putString(YolIzleyici.OWM_ANAHTAR, a).apply(); d.text = owmYazi()
+                        uyar("Anahtar çalışıyor, hava artık OpenWeatherMap'ten")
+                    } else uyar(if (sonuc == "kod 401") "Anahtar One Call 3.0'a açık değil ya da yanlış (401)" else "Anahtar denenemedi: $sonuc")
+                }
+            }
+            .setNegativeButton("Vazgeç", null).show()
     }
 
     override fun onStart() { super.onStart(); anaHarita?.onStart() }

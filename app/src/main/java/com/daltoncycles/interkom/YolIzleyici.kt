@@ -110,7 +110,16 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         if (n != null && kayit.getBoolean(HAVA_ACIK, true) && (simdi - sonHava > 300_000 || (yolAldi && simdi - sonHava > 120_000))) {
             sonHava = simdi
             havaYeri = n
-            val burasi = withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.uyarilar(Hava.ayristir(it)) }.orEmpty()
+            val owm = kayit.getString(OWM_ANAHTAR, null)?.takeIf { it.isNotBlank() }
+            val owmJson = owm?.let { a -> withContext(Dispatchers.IO) { getir(Owm.adres(n, a), 10_000) } }
+            val owmDilim = owmJson?.let { Owm.ayristir(it) }.orEmpty()
+            val burasi = if (owmDilim.isNotEmpty()) {
+                kaynak.value = "OpenWeatherMap"
+                Owm.resmiUyarilar(owmJson!!) + Hava.uyarilar(owmDilim)
+            } else {
+                kaynak.value = "Open-Meteo"
+                withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.uyarilar(Hava.ayristir(it)) }.orEmpty()
+            }
             val ileri = ileriNokta(n, 20_000.0)
             val oralar = if (ileri != null) withContext(Dispatchers.IO) { getir(Hava.adres(ileri), 10_000) }
                 ?.let { Hava.uyarilar(Hava.ayristir(it), " ileride") }.orEmpty() else emptyList()
@@ -178,6 +187,8 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         const val CEKMEYEN_ACIK = "cekmeyen_acik"
         const val HIZ_ACIK = "hiz_siniri_acik"
         const val HAVA_ACIK = "hava_acik"
+        const val OWM_ANAHTAR = "owm_anahtar"
+        val kaynak = kotlinx.coroutines.flow.MutableStateFlow("Open-Meteo")
         /** Bulunulan yolun hiz siniri (OSM), bilinmiyorsa null. */
         val hizSiniri = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
         /** "18 dk sonra yağmur · Rüzgar 55 km/s" ya da null. */

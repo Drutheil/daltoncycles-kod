@@ -1,0 +1,42 @@
+package com.daltoncycles.interkom
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OwmTest {
+    private val t0 = 1_765_000_000L
+    private fun json(yagmurDk: Int?, gust: Double = 5.0, uyari: Boolean = false): String {
+        val dk = (0 until 60).joinToString(",") { i -> """{"dt":${t0 + i * 60},"precipitation":${if (yagmurDk != null && i >= yagmurDk) 3.0 else 0.0}}""" }
+        val saat = (0 until 3).joinToString(",") { i -> """{"dt":${t0 + i * 3600},"temp":14,"visibility":10000,"wind_speed":4,"wind_gust":$gust}""" }
+        val al = if (uyari) ""","alerts":[{"sender_name":"MGM","event":"Kuvvetli yağış","start":$t0,"end":${t0 + 7200}}]""" else ""
+        return """{"current":{"dt":$t0,"temp":15,"visibility":10000,"wind_speed":3,"wind_gust":4},"minutely":[$dk],"hourly":[$saat]$al}"""
+    }
+
+    @Test fun kuruHavadaUyariYok() {
+        val d = Owm.ayristir(json(null), t0 * 1000)
+        assertEquals(5, d.size)
+        assertTrue(Hava.uyarilar(d).isEmpty())
+    }
+
+    @Test fun yaklasanYagmur() {
+        val u = Hava.uyarilar(Owm.ayristir(json(20), t0 * 1000))
+        assertTrue(u.toString(), u.any { it.kisa.contains("dk sonra yağmur") })
+    }
+
+    @Test fun simdiYagmurVeRuzgar() {
+        val u = Hava.uyarilar(Owm.ayristir(json(0, gust = 16.0), t0 * 1000))
+        assertTrue(u.any { it.kisa == "Yağmur" })
+        assertTrue(u.toString(), u.any { it.tur == "ruzgar" })
+    }
+
+    @Test fun resmiUyari() {
+        val u = Owm.resmiUyarilar(json(null, uyari = true), t0 * 1000)
+        assertEquals("⚠ Kuvvetli yağış", u.single().kisa)
+        assertTrue(Owm.resmiUyarilar(json(null, uyari = true), (t0 + 9000) * 1000).isEmpty())
+    }
+
+    @Test fun bozukVeri() {
+        assertTrue(Owm.ayristir("{\"cod\":401}").isEmpty())
+    }
+}

@@ -57,6 +57,50 @@ object Hava {
     }
 }
 
+/** OpenWeatherMap One Call 3.0: anahtar girildiyse once bu kullanilir (dakikalik yagis + resmi uyarilar). */
+object Owm {
+    fun adres(n: Nokta, anahtar: String) = "https://api.openweathermap.org/data/3.0/onecall?lat=%.4f&lon=%.4f".format(java.util.Locale.US, n.lat, n.lon) +
+        "&units=metric&lang=tr&exclude=daily&appid=" + java.net.URLEncoder.encode(anahtar.trim(), "UTF-8")
+
+    /** Dakikalik (mm/s) ve saatlik veriyi Open-Meteo ile ayni 15 dk dilimlere cevirir. */
+    fun ayristir(json: String, simdiMs: Long = System.currentTimeMillis()): List<Hava.Dilim> = try {
+        val o = JSONObject(json)
+        val c = o.getJSONObject("current")
+        val saatlik = o.optJSONArray("hourly")
+        val dakika = o.optJSONArray("minutely")
+        fun saatIcin(t: Long): JSONObject? {
+            if (saatlik == null) return null
+            var en: JSONObject? = null
+            for (i in 0 until saatlik.length()) { val h = saatlik.getJSONObject(i); if (h.getLong("dt") * 1000 <= t) en = h }
+            return en ?: if (saatlik.length() > 0) saatlik.getJSONObject(0) else null
+        }
+        (0..60 step 15).map { dk ->
+            val bas = simdiMs + dk * 60_000L
+            var yagis = 0.0
+            if (dakika != null) for (i in 0 until dakika.length()) {
+                val m = dakika.getJSONObject(i); val t = m.getLong("dt") * 1000
+                if (t >= bas - 60_000 && t < bas + 15 * 60_000) yagis = maxOf(yagis, m.optDouble("precipitation", 0.0))
+            } else saatIcin(bas)?.optJSONObject("rain")?.let { yagis = it.optDouble("1h", 0.0) }
+            val h = if (dk == 0) c else saatIcin(bas) ?: c
+            val gust = maxOf(h.optDouble("wind_gust", 0.0), h.optDouble("wind_speed", 0.0)) * 3.6
+            Hava.Dilim(dk, yagis / 4.0, gust, if (h.has("visibility")) h.optDouble("visibility") else null, h.optDouble("temp", 20.0))
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /** Resmi kurum uyarilari (Turkiye'de MGM'nin turuncu/kirmizi uyarilari dahil). */
+    fun resmiUyarilar(json: String, simdiMs: Long = System.currentTimeMillis()): List<Hava.Uyari> = try {
+        val a = JSONObject(json).optJSONArray("alerts")
+        if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { it.optLong("end", Long.MAX_VALUE / 1000) * 1000 > simdiMs }
+            .map { val e = it.optString("event").trim().ifEmpty { "Hava uyarısı" }; Hava.Uyari("resmi:$e", "Resmi uyarı: $e", "⚠ $e") }
+            .distinctBy { it.tur }.take(2)
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
 /** OpenStreetMap (Overpass) ile bulunulan yolun hiz siniri ve asim uyarisi. */
 object HizSiniri {
     private val YOLLAR = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|living_street|service"
