@@ -78,7 +78,9 @@ class KazaCihazTest {
             Thread.sleep(4000)
             ekran.onActivity {
                 val h = it.window.decorView.findViewWithTag<View>("anaHarita")
-                assertTrue("ana ekranda harita olmali", h != null && h.isShown && h.height > 200)
+                val d = SesServisi.durum.value
+                assertTrue("ana ekranda harita olmali: var=${h != null} shown=${h?.isShown} vis=${h?.visibility} h=${h?.height} acik=${d.acik} bagli=${d.bagli}",
+                    h != null && h.isShown && h.height > 200)
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
             }
             kabuk("screencap -p /data/local/tmp/31-ana-harita.png")

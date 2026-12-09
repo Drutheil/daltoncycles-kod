@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var ortaAlan: FrameLayout
     private var anaHarita: AnaHarita? = null
     private var etkin = false
+    private var sonHaritaGoster: Boolean? = null
     private lateinit var kazaBaslik: TextView
     private lateinit var kazaHalka: GeriSayimHalkasi
     private lateinit var kazaIpucu: TextView
@@ -1364,6 +1365,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         anaHarita?.kutu?.visibility = if (haritaGoster) View.VISIBLE else View.GONE
+        if (haritaGoster != sonHaritaGoster) { sonHaritaGoster = haritaGoster; android.util.Log.i("Daltoncycles", "ana harita: ${if (haritaGoster) "açık" else "kapalı"} (acik=${d.acik}, hosgeldin=$hosgeldin)") }
         val haritada = haritaGoster && anaHarita != null
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
 
