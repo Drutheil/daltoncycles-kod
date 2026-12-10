@@ -84,7 +84,8 @@ class KazaCihazTest {
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
             }
             // Haritanin resmi gelsin (emulator konumu yoksa test konumu ver)
-            if (KonumTakip.benim.value == null) KonumTakip.benim.value = Nokta(41.0082, 28.9784)
+            val eskiKonum = KonumTakip.benim.value
+            if (eskiKonum == null) KonumTakip.benim.value = Nokta(41.0082, 28.9784)
             bekle("ana harita resmi", 30) {
                 var var_ = false
                 ekran.onActivity { a ->
@@ -94,6 +95,7 @@ class KazaCihazTest {
                 var_
             }
             kabuk("screencap -p /data/local/tmp/31-ana-harita.png")
+            KonumTakip.benim.value = eskiKonum
             // 1) Kaza algilandi -> geri sayim -> İyiyim ile iptal
             ins.runOnMainSync { SesServisi.tetikle!!() }
             bekle("geri sayim", 5) { SesServisi.kaza.value?.gonderildi == false }
