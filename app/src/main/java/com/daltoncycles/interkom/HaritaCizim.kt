@@ -181,7 +181,10 @@ class HaritaCizim(private val ctx: Context) {
         p.color = ZEMIN; p.textAlign = Paint.Align.CENTER; p.textSize = 15 * d
         p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         val basAd = if (ad == "Sen") benimAdim().ifEmpty { ad } else ad
-        c.drawText((basAd.firstOrNull { it.isLetter() } ?: '?').uppercase(), m, cy - (p.descent() + p.ascent()) / 2, p)
+        val tum = kisiOzellikleri().map { (a, _, _) -> if (a == "Sen") benimAdim().ifEmpty { a } else a.removePrefix("🏍").trim() }
+        val kisa = Kisaltma.yap(basAd.removePrefix("🏍").trim(), tum)
+        if (kisa.length > 1) p.textSize = 12 * d
+        c.drawText(kisa, m, cy - (p.descent() + p.ascent()) / 2, p)
         // ad etiketi
         val ust = 2 * r + 8 * d
         p.color = ZEMIN

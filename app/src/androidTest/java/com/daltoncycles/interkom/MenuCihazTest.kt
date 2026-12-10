@@ -58,6 +58,7 @@ class MenuCihazTest {
             Thread.sleep(1200)
             val baslik = ui.findObject(androidx.test.uiautomator.By.text("Rotalarım"))
             assertTrue("rotalar penceresi acilmali", baslik != null)
+            assertTrue("rota ekle secenegi", ui.findObject(androidx.test.uiautomator.By.textContains("Rota ekle")) != null)
             val kapat = ui.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)kapat")))
             assertTrue("pencere menunun ustunde bitmeli: kapat=${kapat?.visibleBounds} menu=$menuUst", kapat != null && kapat.visibleBounds.bottom <= menuUst + 2)
             kabuk("screencap -p /data/local/tmp/32-rotalar-menu.png")

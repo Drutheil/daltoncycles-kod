@@ -121,7 +121,8 @@ class HaritaResmi(private val ctx: Context) {
             p.color = Color.parseColor("#0E0F14"); c.drawCircle(q.x, q.y, 15 * o, p)
             p.color = Color.parseColor(renk); c.drawCircle(q.x, q.y, 12.5f * o, p)
             val basAd = if (ad == "Sen") ctx.getSharedPreferences(Giris.KAYIT, android.content.Context.MODE_PRIVATE).getString("ad", "").orEmpty().ifEmpty { ad } else ad
-            yaziYaz(c, (basAd.firstOrNull { it.isLetter() } ?: '?').uppercase(), q.x, q.y, 13 * o, Color.parseColor("#0E0F14"))
+            val tum = cizim.kisiOzellikleri().map { (a, _, _) -> if (a == "Sen") ctx.getSharedPreferences(Giris.KAYIT, android.content.Context.MODE_PRIVATE).getString("ad", "").orEmpty().ifEmpty { a } else a.removePrefix("🏍").trim() }
+            yaziYaz(c, Kisaltma.yap(basAd.removePrefix("🏍").trim(), tum), q.x, q.y, 13 * o, Color.parseColor("#0E0F14"))
             // ad etiketi
             val yp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * o; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
             val g = yp.measureText(ad) + 10 * o

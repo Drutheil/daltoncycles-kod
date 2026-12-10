@@ -219,6 +219,7 @@ class HaritaActivity : ComponentActivity() {
         panel.addView(kisiSerit.gorunum)
         kok.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(ALT_MENU + 84)) })
         setContentView(kok)
+        if (intent.getBooleanExtra("rotaEkle", false)) kok.post { rotaPenceresi() }
 
         harita.getMapAsync { m ->
             mlHarita = m

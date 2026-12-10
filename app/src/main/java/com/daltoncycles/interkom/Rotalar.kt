@@ -137,8 +137,48 @@ object RotaIsleri {
             if (kalin) typeface = Typeface.DEFAULT_BOLD
         }
 
+        fun islem(m: String, renk: Int, zemin: Int, etiket: String, tikla: () -> Unit) = yazi(m, 15f, renk, true).apply {
+            tag = etiket; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(zemin); cornerRadius = dp(14).toFloat() }
+            setOnClickListener { tikla() }
+        }
+
         fun doldur() {
             kok.removeAllViews()
+            // Rota islemleri
+            val d = SesServisi.durum.value
+            val r = SesServisi.rota.value
+            kok.addView(yazi(if (r != null) "Şu anki rota: ${r.ad} · Lider: ${r.liderAd}" else "Şu an paylaşılan rota yok", 13f, SOLUK).apply { setPadding(0, dp(6), 0, dp(6)) })
+            val koyu = Color.parseColor("#1A1C25")
+            fun ekle(v: View) = kok.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            ekle(islem("➕  Rota ekle", Color.WHITE, koyu, "rotaEkle") {
+                pencere.dismiss()
+                a.startActivity(android.content.Intent(a, HaritaActivity::class.java).putExtra("rotaEkle", true))
+            })
+            if (r != null) {
+                ekle(islem("👑  Lideri değiştir", Color.WHITE, koyu, "liderDegistir") {
+                    if (!yonetebilir) { Toast.makeText(a, "Lideri yönetici ya da yetkili değiştirebilir", Toast.LENGTH_LONG).show(); return@islem }
+                    val adaylar = d.kisiler.filter { !it.ad.startsWith("Asistan") && it.kimlik != r.lider && it.ad != r.liderAd }
+                    if (adaylar.isEmpty()) { Toast.makeText(a, "Odada liderliği verecek başka kimse yok", Toast.LENGTH_LONG).show(); return@islem }
+                    AlertDialog.Builder(a).setTitle("Liderliği kime verelim?")
+                        .setItems(adaylar.map { if (it.ben) "${it.ad} (sen)" else it.ad }.toTypedArray()) { _, i ->
+                            val k = adaylar[i]
+                            kapsam.launch {
+                                val h = withContext(Dispatchers.IO) { OdaYazici.yaz(a) { o -> o.copy(rota = o.rota?.copy(lider = k.kimlik, liderAd = k.ad)) } }
+                                Toast.makeText(a, if (h == null) "Lider artık ${k.ad}" else "Olmadı: $h", Toast.LENGTH_LONG).show()
+                                if (h == null) { SesServisi.mesajEkle(GelenMesaj("Rota", "Yeni lider: ${k.ad}", System.currentTimeMillis())); doldur() }
+                            }
+                        }.setNegativeButton("Vazgeç", null).show()
+                })
+                if (SesServisi.rotaBasladi.value != r.zaman && yonetebilir) ekle(islem("🏁  Rotaya başla", Color.parseColor("#0E0F14"), Color.parseColor("#3DDC84"), "rotaBaslaMenu") {
+                    pencere.dismiss()
+                    a.startService(android.content.Intent(a, SesServisi::class.java).setAction(SesServisi.ROTA_BASLA))
+                })
+                if (yonetebilir) ekle(islem("✕  Rotayı bitir", Color.parseColor("#FF5A5F"), Color.parseColor("#2A1214"), "rotaBitirMenu") {
+                    pencere.dismiss(); bitirSor(a, kapsam)
+                })
+            }
             val d = RotaDefteri.oku(a)
             val bolumler = listOf("★ FAVORİLER" to d.favoriler(), "GEÇMİŞ" to d.gecmis())
             if (d.boyut == 0) {
