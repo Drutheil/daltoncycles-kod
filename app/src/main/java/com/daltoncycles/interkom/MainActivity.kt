@@ -150,6 +150,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var kazaPerde: LinearLayout
     private lateinit var kazaYazi: TextView
     private lateinit var acilSerit: TextView
+    private lateinit var rotaBaslaDugme: TextView
+    private lateinit var mesajSerit: TextView
+    private lateinit var baslaPerde: LinearLayout
     private lateinit var fisiltiSerit: TextView
     private lateinit var trafikYazi: TextView
     private lateinit var aileDugme: TextView
@@ -323,6 +326,16 @@ class MainActivity : ComponentActivity() {
         }
         dugmeSatiri.addView(aileDugme, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(10) })
         ana.addView(dugmeSatiri, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(10) })
+        // Rota gonderildikten sonra lidere: herkese "Kazasız sürüşler" gonderip rotayi baslatir
+        rotaBaslaDugme = yazi("🏁  ROTAYA BAŞLA", 17f, Color.parseColor("#0E0F14"), kalin = true).apply {
+            tag = "rotaBasla"
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = basilir(kutu(Color.parseColor("#3DDC84"), 99))
+            visibility = View.GONE
+            setOnClickListener { startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.ROTA_BASLA)) }
+        }
+        ana.addView(rotaBaslaDugme, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(10) })
         fisiltiSerit = yazi("", 14f, KOYU, kalin = true).apply {
             tag = "fisiltiSerit"
             gravity = Gravity.CENTER
@@ -425,6 +438,33 @@ class MainActivity : ComponentActivity() {
         kazaPerde.addView(kazaIpucu, olcu(DOLU, SAR, ust = 12))
         kok.addView(kazaPerde, FrameLayout.LayoutParams(DOLU, DOLU))
 
+        // Gelen hizli mesaj: ustte serit (Ayarlar disinda her sayfanin ustunde)
+        mesajSerit = yazi("", 16f, Color.parseColor("#0E0F14"), kalin = true).apply {
+            tag = "mesajSerit"
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = kutu(Color.parseColor("#FFC93C"), 18)
+            elevation = dp(20).toFloat()
+            visibility = View.GONE
+            setOnClickListener { visibility = View.GONE }
+        }
+        kok.addView(mesajSerit, FrameLayout.LayoutParams(DOLU, SAR, Gravity.TOP).apply { setMargins(dp(12), dp(84), dp(12), 0) })
+
+        // "Kazasız sürüşler" perdesi: rota baslayinca herkesin ekraninda 6 sn
+        baslaPerde = dikey().apply {
+            tag = "baslaPerde"
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#F01B5E20"), Color.parseColor("#F00E0F14")))
+            elevation = dp(22).toFloat()
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { visibility = View.GONE }
+        }
+        baslaPerde.addView(yazi("🏍", 64f, BEYAZ).apply { gravity = Gravity.CENTER }, olcu(DOLU, SAR))
+        baslaPerde.addView(yazi("Kazasız sürüşler!", 32f, BEYAZ, kalin = true).apply { gravity = Gravity.CENTER; tag = "baslaBaslik" }, olcu(DOLU, SAR, ust = 12))
+        baslaPerde.addView(yazi("", 16f, Color.parseColor("#C8E6C9")).apply { gravity = Gravity.CENTER; tag = "baslaAlt" }, olcu(DOLU, SAR, ust = 10))
+        kok.addView(baslaPerde, FrameLayout.LayoutParams(DOLU, DOLU))
+
         // 2.0'da gomulu adres yanlisti: kayitli eski adresi dogrusuyla degistir.
         if (sunucu.deger() == "ws://31.223.58.163:7880") {
             sunucu.setText("ws://88.248.135.112:7880")
@@ -457,6 +497,15 @@ class MainActivity : ComponentActivity() {
                 }
                 launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it) } }
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
+                launch { SesServisi.gelenMesaj.collect { m -> mesajGoster(m) } }
+                launch { SesServisi.baslaMesaji.collect { b -> baslaGoster(b) } }
+                launch {
+                    kotlinx.coroutines.flow.combine(SesServisi.rota, SesServisi.rotaBasladi, SesServisi.durum) { r, z, d -> Triple(r, z, d) }.collect { (r, z, d) ->
+                        val adim = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getString("ad", "").orEmpty()
+                        val lider = r != null && (r.liderAd == adim || d.yonetebilir)
+                        rotaBaslaDugme.visibility = if (d.bagli && lider && z != r!!.zaman) View.VISIBLE else View.GONE
+                    }
+                }
                 launch { SesServisi.fisildayan.collect { fisiltiGoster() } }
                 launch {
                     kotlinx.coroutines.flow.combine(YolIzleyici.trafik, YolIzleyici.hava, YolIzleyici.havaSimdi) { t, h, s ->
@@ -1336,6 +1385,24 @@ class MainActivity : ComponentActivity() {
         radar.yenile()
     }
 
+    private var mesajIsi: kotlinx.coroutines.Job? = null
+    private fun mesajGoster(m: GelenMesaj?) {
+        if (m == null || System.currentTimeMillis() - m.zaman > 10_000) return
+        mesajIsi?.cancel()
+        mesajSerit.text = "📢  ${m.ad}: ${m.metin}"
+        mesajSerit.visibility = if (acikSayfa == ayarSayfa) View.GONE else View.VISIBLE
+        mesajIsi = lifecycleScope.launch { kotlinx.coroutines.delay(8000); mesajSerit.visibility = View.GONE }
+    }
+
+    private var baslaIsi: kotlinx.coroutines.Job? = null
+    private fun baslaGoster(b: BaslaMesaji?) {
+        if (b == null || System.currentTimeMillis() - b.zaman > 15_000) return
+        baslaIsi?.cancel()
+        baslaPerde.findViewWithTag<TextView>("baslaAlt").text = "${b.rota} rotası başladı\n${b.kimden} iyi yolculuklar diliyor"
+        baslaPerde.visibility = View.VISIBLE
+        baslaIsi = lifecycleScope.launch { kotlinx.coroutines.delay(6000); baslaPerde.visibility = View.GONE }
+    }
+
     /** Kanala bagli degilken de hava, hiz siniri ve radar bilgisi gelsin (sessiz; bagliyken servis yapar). */
     private var yolIsi: kotlinx.coroutines.Job? = null
     private fun yolIzleyiciAyarla() {
@@ -1362,6 +1429,7 @@ class MainActivity : ComponentActivity() {
     private fun sayfaAc(s: View) {
         acikSayfa?.visibility = View.GONE
         acikSayfa = s
+        if (s == ayarSayfa && ::mesajSerit.isInitialized) mesajSerit.visibility = View.GONE
         anaHarita?.onStop() // sayfa haritayi ortuyor: cizimi durdur (pil ve GPU)
         if (::hizYazi.isInitialized) menuGuncelle()
         if (s == kisiSayfa && ::radar.isInitialized) radarGuncelle()

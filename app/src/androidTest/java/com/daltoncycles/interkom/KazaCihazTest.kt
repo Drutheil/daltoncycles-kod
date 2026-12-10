@@ -101,6 +101,39 @@ class KazaCihazTest {
             }
             kabuk("screencap -p /data/local/tmp/31-ana-harita.png")
             KonumTakip.benim.value = eskiKonum
+
+            // Rota gonderildi -> lidere "Rotaya başla" -> herkese "Kazasız sürüşler" perdesi
+            val cz = listOf(Nokta(41.008, 28.941), Nokta(41.043, 29.04))
+            SesServisi.rotaBasladi.value = 0L
+            SesServisi.rota.value = RotaBilgisi("Kilyos turu", cz, listOf("", ""), cz, "x", "Emre", 12345L)
+            Thread.sleep(800)
+            ekran.onActivity {
+                val b = it.window.decorView.findViewWithTag<View>("rotaBasla")
+                assertTrue("rotaya basla dugmesi gorunmeli", b.isShown)
+                b.performClick()
+            }
+            bekle("kazasiz suruşler perdesi", 5) { SesServisi.rotaBasladi.value == 12345L }
+            Thread.sleep(600)
+            ekran.onActivity {
+                assertTrue("perde gorunmeli", it.window.decorView.findViewWithTag<View>("baslaPerde").isShown)
+                assertTrue("dugme gizlenmeli", !it.window.decorView.findViewWithTag<View>("rotaBasla").isShown)
+            }
+            kabuk("screencap -p /data/local/tmp/34-kazasiz-suruslar.png")
+            ekran.onActivity { it.window.decorView.findViewWithTag<View>("baslaPerde").performClick() }
+            SesServisi.rota.value = null
+
+            // Gelen hizli mesaj: Grup sayfasindayken de ustte gorunur, Ayarlar'da gorunmez
+            ekran.onActivity { it.window.decorView.findViewWithTag<View>("menu-grup").performClick() }
+            Thread.sleep(500)
+            SesServisi.gelenMesaj.value = GelenMesaj("Ahmet", "Benzin alalım", System.currentTimeMillis())
+            Thread.sleep(600)
+            ekran.onActivity { assertTrue("mesaj serit gorunmeli", it.window.decorView.findViewWithTag<View>("mesajSerit").isShown) }
+            kabuk("screencap -p /data/local/tmp/35-hizli-mesaj-serit.png")
+            ekran.onActivity { it.window.decorView.findViewWithTag<View>("menu-ayarlar").performClick() }
+            Thread.sleep(500)
+            ekran.onActivity { assertTrue("ayarlarda mesaj serit gizli", !it.window.decorView.findViewWithTag<View>("mesajSerit").isShown) }
+            ekran.onActivity { it.window.decorView.findViewWithTag<View>("menu-sohbet").performClick() }
+            Thread.sleep(300)
             // 1) Kaza algilandi -> geri sayim -> İyiyim ile iptal
             ins.runOnMainSync { SesServisi.tetikle!!() }
             bekle("geri sayim", 5) { SesServisi.kaza.value?.gonderildi == false }

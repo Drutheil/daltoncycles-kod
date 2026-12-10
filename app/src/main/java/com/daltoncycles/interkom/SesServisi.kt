@@ -63,6 +63,10 @@ data class KazaDurumu(val kalan: Int, val gonderildi: Boolean, val prova: Boolea
 /** Gruptan birinin kaza uyarisi. */
 data class AcilDurum(val ad: String, val nokta: Nokta?, val zaman: Long, val prova: Boolean = false, val yardim: Boolean = false)
 
+data class GelenMesaj(val ad: String, val metin: String, val zaman: Long)
+
+data class BaslaMesaji(val rota: String, val kimden: String, val zaman: Long)
+
 data class Durum(
     val acik: Boolean = false,
     val bagli: Boolean = false,
@@ -189,6 +193,7 @@ class SesServisi : Service() {
             KAZA_IPTAL -> kazaIptal()
             KAZA_PROVA -> kazaBasla("prova", prova = true)
             ACIL_YARDIM -> yardimIste()
+            ROTA_BASLA -> rotaBaslat()
             CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
             HIZLI_SEC -> hizliSec()
@@ -638,6 +643,22 @@ class SesServisi : Service() {
         return true
     }
 
+    /** Lider "Rotaya başla"ya bastı: herkese "Kazasız sürüşler" gider. */
+    private fun rotaBaslat() {
+        val r = rota.value ?: return anons("Önce bir rota gönder")
+        if (!yayinla(org.json.JSONObject().put("t", "basla").put("r", r.ad).put("z", r.zaman).toString())) return anons("Sohbete bağlı değilsin")
+        Log.i("Daltoncycles", "rota başladı: ${r.ad}")
+        baslaGoster(r.ad, r.zaman, benimAdim)
+    }
+
+    private fun baslaGoster(rotaAdi: String, zaman: Long, kimden: String) {
+        rotaBasladi.value = zaman
+        baslaMesaji.value = BaslaMesaji(rotaAdi, kimden, System.currentTimeMillis())
+        titret()
+        anons("Kazasız sürüşler! $rotaAdi rotası başladı")
+        saatBildirim("Kazasız sürüşler!", "$rotaAdi rotası başladı")
+    }
+
     private fun hizliGonder(i: Int) {
         val metin = HizliMesaj.liste.getOrNull(i) ?: return anons("Önce ileri tuşuyla bir mesaj seç")
         if (!yayinla(HizliMesaj.json(i))) return anons("Sohbete bağlı değilsin")
@@ -673,6 +694,7 @@ class SesServisi : Service() {
     private fun hizliIsle(ad: String, j: org.json.JSONObject) {
         when (j.optString("t")) {
             "m" -> HizliMesaj.liste.getOrNull(j.optInt("i", -1))?.let {
+                gelenMesaj.value = GelenMesaj(ad, it, System.currentTimeMillis())
                 titret()
                 anons("$ad: $it")
                 saatBildirim(ad, it)
@@ -689,6 +711,7 @@ class SesServisi : Service() {
                 fisildayan.value = null
             }
             "yetisti" -> if (benLider()) anons("$ad gruba yetişti")
+            "basla" -> baslaGoster(j.optString("r").ifEmpty { rota.value?.ad ?: "Rota" }, j.optLong("z", rota.value?.zaman ?: 0L), ad)
         }
     }
 
@@ -1531,6 +1554,12 @@ class SesServisi : Service() {
         val durum = MutableStateFlow(Durum())
         /** Liderin paylastigi rota (oda bilgisinden). */
         val rota = MutableStateFlow<RotaBilgisi?>(null)
+        /** Baslatilan rotanin zamani (RotaBilgisi.zaman); "Rotaya başla" dugmesi bununla gizlenir. */
+        val rotaBasladi = MutableStateFlow(0L)
+        /** Ekranlarda "Kazasız sürüşler" perdesi icin. */
+        val baslaMesaji = MutableStateFlow<BaslaMesaji?>(null)
+        /** Son gelen hizli mesaj: ekranlarda ust seritte gosterilir. */
+        val gelenMesaj = MutableStateFlow<GelenMesaj?>(null)
         /** Odadaki diger kisilerin son konumlari (kimlik -> konum). */
         val konumlar = MutableStateFlow<Map<String, Konum>>(emptyMap())
         val konumPaylasiliyor = MutableStateFlow(false)
@@ -1549,6 +1578,7 @@ class SesServisi : Service() {
         const val KAZA_IPTAL = "kaza_iptal"
         const val KAZA_PROVA = "kaza_prova"
         const val ACIL_YARDIM = "acil_yardim"
+        const val ROTA_BASLA = "rota_basla"
         /** Coku arastirmasi icin: mikrofon sonrasi ses isleyicisini (gurultu filtresi) devre disi birak. */
         @Volatile var isleyiciKapali = false
         const val CIKIS = "cikis"
