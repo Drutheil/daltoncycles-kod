@@ -82,6 +82,11 @@ class KazaCihazTest {
                 assertTrue("ana ekranda harita olmali: var=${h != null} shown=${h?.isShown} vis=${h?.visibility} h=${h?.height} acik=${d.acik} bagli=${d.bagli}",
                     h != null && h.isShown && h.height > 20)
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
+                // Harita varken acil yardim, cikis ve hizli mesaj dugmeleri yerinde ve gorunur kalir
+                for (t in listOf("acilYardim", "cikis", "hizliAc")) {
+                    val v = it.window.decorView.findViewWithTag<View>(t)
+                    assertTrue("$t gorunmeli", v != null && v.isShown && v.height > 0)
+                }
             }
             // Haritanin resmi gelsin (emulator konumu yoksa test konumu ver)
             val eskiKonum = KonumTakip.benim.value
