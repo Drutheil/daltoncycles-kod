@@ -60,6 +60,40 @@ class HaritaActivity : ComponentActivity() {
     private var ilkKamera = false
     private val cizim by lazy { HaritaCizim(this) }
     private val kisiSerit by lazy { KisiSeridi(this, boy = 34) }
+
+    private fun bagliMi(): Boolean {
+        if (SesServisi.durum.value.bagli) return true
+        android.widget.Toast.makeText(this, "Önce kanala bağlan", android.widget.Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    private fun servis(eylem: String, i: Int = -1) {
+        if (!bagliMi()) return
+        startService(android.content.Intent(this, SesServisi::class.java).setAction(eylem).apply { if (i >= 0) putExtra("i", i) })
+    }
+
+    private fun acilSor() {
+        if (!bagliMi()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🆘 Acil yardım")
+            .setMessage("Gruptaki herkese \"acil durum var\" mesajı ve konumun gidecek. Gönderilsin mi?")
+            .setPositiveButton("Gönder") { _, _ -> servis(SesServisi.ACIL_YARDIM) }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    /** Hazir mesajlardan birini sec, herkese gitsin. */
+    private fun mesajSec() {
+        if (!bagliMi()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("📢 Hızlı mesaj")
+            .setItems(HizliMesaj.liste.toTypedArray()) { _, i ->
+                servis(SesServisi.HIZLI, i)
+                SesServisi.mesajEkle(GelenMesaj("Sen", HizliMesaj.liste[i], System.currentTimeMillis()))
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
     private val mesajListe by lazy { MesajListesi(this, adet = 3) }
 
     private val SARI = Color.parseColor("#FFC93C")
@@ -139,6 +173,17 @@ class HaritaActivity : ComponentActivity() {
             background = kutu(Color.parseColor("#E60E0F14"), 18)
             elevation = dp(6).toFloat()
         }
+        // Haritadan da: acil yardim, mola, hazir mesajlar
+        val islem = LinearLayout(this).apply { tag = "haritaIslem"; setPadding(dp(8), dp(8), dp(8), 0) }
+        fun islemDugme(m: String, zemin: Int, etiket: String, tikla: () -> Unit) = yazi(m, 13f, BEYAZ, true).apply {
+            tag = etiket; gravity = Gravity.CENTER; setPadding(0, dp(9), 0, dp(9))
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), kutu(zemin, 99), null)
+            setOnClickListener { tikla() }
+        }
+        islem.addView(islemDugme("🆘 Acil", Color.parseColor("#E5322D"), "haritaAcil") { acilSor() }, LinearLayout.LayoutParams(0, -2, 1f))
+        islem.addView(islemDugme("☕ Mola", YUZEY, "haritaMola") { servis(SesServisi.MOLA) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        islem.addView(islemDugme("📢 Mesaj", YUZEY, "haritaMesaj") { mesajSec() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        panel.addView(islem)
         panel.addView(mesajListe.gorunum)
         panel.addView(kisiSerit.gorunum)
         kok.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(92)) })

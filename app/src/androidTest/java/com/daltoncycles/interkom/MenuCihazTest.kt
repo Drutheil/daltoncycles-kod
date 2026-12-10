@@ -83,6 +83,7 @@ class MenuCihazTest {
                     assertTrue("harita paneli", k.findViewWithTag<View>("haritaPanel").isShown)
                     assertTrue("haritada kisiler", k.findViewWithTag<View>("kisiSerit").isShown)
                     assertTrue("haritada mesajlar", k.findViewWithTag<View>("mesajListesi").isShown)
+                    for (t in listOf("haritaAcil", "haritaMola", "haritaMesaj")) assertTrue(t, k.findViewWithTag<View>(t).isShown)
                 }
                 kabuk("screencap -p /data/local/tmp/37-harita-panel.png")
             }
