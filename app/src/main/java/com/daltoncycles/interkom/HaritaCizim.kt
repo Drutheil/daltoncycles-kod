@@ -211,6 +211,10 @@ class HaritaCizim(private val ctx: Context) {
             if (a.nokta != null && !SesServisi.konumlar.value.containsKey(kimlik)) liste += Triple("⚠ " + a.ad, a.nokta, "#FF3B30")
         }
         val ben = KonumTakip.benim.value
+        // Asistan odadaysa (kendi konumu yok) haritada senin hemen arkanda bir motor gibi gorunur
+        if (ben != null && d.kisiler.any { it.ad.startsWith("Asistan") } && SesServisi.konumlar.value.values.none { it.ad.startsWith("Asistan") }) {
+            liste += Triple("🏍 Asistan", Nokta(ben.lat - 0.00035, ben.lon - 0.00025), "#B99BFF")
+        }
         val yolcu = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
         if (ben != null && !yolcu) liste += Triple("Sen", ben, if (r != null && benimAdim() == r.liderAd) "#FFC93C" else "#FFFFFF")
         return liste

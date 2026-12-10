@@ -103,14 +103,18 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         if (!calisiyor || mesgul || kutu.width < 16 || kutu.height < 16) return
         val hiz = KonumTakip.hizKmh ?: 0f
         val simdi = System.currentTimeMillis()
-        if (simdi - sonCekim < if (hiz > 20f) 2000 else 4000) return
+        val deneme = RotaDeneme.calisiyor.value
+        if (simdi - sonCekim < if (hiz > 20f || deneme) 2000 else 4000) return
         if (KonumTakip.benim.value == null && !cekici.gerekli()) return
+        // Denemede kamera sahte motorlarin ortasina bakar
+        val sim = if (deneme) SesServisi.konumlar.value.filterKeys { it.startsWith("sim-") }.values.map { it.nokta } else emptyList()
+        val merkez = if (sim.isNotEmpty()) Nokta(sim.map { it.lat }.average(), sim.map { it.lon }.average()) else null
         sonCekim = simdi
         mesgul = true
         val olcek = minOf(1f, 720f / maxOf(kutu.width, kutu.height))
-        val yakin = when { hiz > 90 -> 13.0; hiz > 50 -> 14.0; else -> 15.0 }
+        val yakin = if (merkez != null) 14.0 else when { hiz > 90 -> 13.0; hiz > 50 -> 14.0; else -> 15.0 }
         try {
-            cekici.cek((kutu.width * olcek).toInt(), (kutu.height * olcek).toInt(), yakin) { b ->
+            cekici.cek((kutu.width * olcek).toInt(), (kutu.height * olcek).toInt(), yakin, merkez) { b ->
                 mesgul = false
                 if (b != null && calisiyor) { resim.setImageBitmap(b); bekliyor.visibility = android.view.View.GONE; hazir = true }
             }

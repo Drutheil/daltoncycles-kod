@@ -68,6 +68,15 @@ class MenuCihazTest {
             Thread.sleep(800)
             assertTrue("sohbete basinca rotalar kapanmali", ui.findObject(androidx.test.uiautomator.By.text("Rotalarım")) == null)
 
+            // Rota denemesi: haritada sahte motorlar, kisi seridinde gorunurler; gruba bir sey gitmez
+            ins.runOnMainSync { RotaDeneme.baslat(kotlinx.coroutines.MainScope(), 1) }
+            Thread.sleep(6000)
+            assertTrue("sahte motorlar konumlarda olmali", SesServisi.konumlar.value.keys.count { it.startsWith("sim-") } == 4)
+            e.onActivity { assertTrue("kisi seridi gorunmeli", it.window.decorView.findViewWithTag<View>("kisiSerit").isShown) }
+            kabuk("screencap -p /data/local/tmp/36-rota-denemesi.png")
+            ins.runOnMainSync { RotaDeneme.dur() }
+            assertTrue("deneme bitince temizlenmeli", SesServisi.konumlar.value.keys.none { it.startsWith("sim-") })
+
             // Grup radari: kim onde, kim geride
             val eskiBen = KonumTakip.benim.value
             val simdi = System.currentTimeMillis()

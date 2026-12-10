@@ -34,9 +34,12 @@ class HaritaResmi(private val ctx: Context) {
     fun cek(kenar: Int, sonuc: (Bitmap?) -> Unit) = cek(kenar, kenar, 13.0, sonuc)
 
     /** Dikdortgen resim; yakinlik konum varken kullanilir. */
-    fun cek(gen: Int, yuk: Int, yakin: Double, sonuc: (Bitmap?) -> Unit) {
+    fun cek(gen: Int, yuk: Int, yakin: Double, sonuc: (Bitmap?) -> Unit) = cek(gen, yuk, yakin, null, sonuc)
+
+    /** merkez verilirse kamera oraya bakar (orn. rota denemesindeki motorlar). */
+    fun cek(gen: Int, yuk: Int, yakin: Double, merkez: Nokta?, sonuc: (Bitmap?) -> Unit) {
         MapLibre.getInstance(ctx)
-        val ben = KonumTakip.benim.value
+        val ben = merkez ?: KonumTakip.benim.value
         val cerceve = cizim.cerceve()
         val kamera: CameraPosition? = when {
             ben != null -> CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(yakin).build()

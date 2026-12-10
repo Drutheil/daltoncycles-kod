@@ -501,6 +501,8 @@ class MainActivity : ComponentActivity() {
                 launch {
                     while (true) {
                         hizGoster(); radarGuncelle(); yolIzleyiciAyarla()
+                        val dd = SesServisi.durum.value
+                        anaHarita?.kisileriGoster((if (dd.bagli) dd.kisiler else emptyList()) + RotaDeneme.kisiler.value)
                         anaHarita?.guncelle()
                         kotlinx.coroutines.delay(1000)
                     }
@@ -685,6 +687,17 @@ class MainActivity : ComponentActivity() {
             LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(8) })
         addView(telSatir, olcu(DOLU, SAR, ust = 10))
         addView(dugme("🧪  Kaza provası yap", YUZEY2, BEYAZ, 15f) { kazaProvasi() }.apply { tag = "kazaProva" }, olcu(DOLU, dp(46), ust = 8))
+        lateinit var denemeD: TextView
+        denemeD = dugme("🏍  Rota denemesi (sahte motorlar)", YUZEY2, BEYAZ, 15f) {
+            if (RotaDeneme.calisiyor.value) { RotaDeneme.dur(); denemeD.text = "🏍  Rota denemesi (sahte motorlar)" }
+            else {
+                RotaDeneme.baslat(lifecycleScope)
+                denemeD.text = "⏹  Rota denemesini durdur"
+                sayfaKapat()
+                uyar("4 dakika boyunca haritada sahte motorlar sürecek. Sadece sende, gruba bir şey gitmez.")
+            }
+        }.apply { tag = "rotaDeneme" }
+        addView(denemeD, olcu(DOLU, dp(46), ust = 8))
         addView(yazi("Geri sayımı, anonsu ve iptal tuşunu dener. Kimseye SMS, arama ya da grup mesajı gitmez.", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
         addView(anahtarSatiri("İlk numarayı otomatik ara", "SMS'ler gittikten birkaç saniye sonra 1. telefonu arar. İnterkom bağlıysa konuşma kaskına gelir.",
             "kazaAra", k.getBoolean(SesServisi.KAZA_ARA, true)) { a -> k.edit().putBoolean(SesServisi.KAZA_ARA, a).apply() }, olcu(DOLU, SAR, ust = 12))
@@ -1505,7 +1518,7 @@ class MainActivity : ComponentActivity() {
         val haritada = haritaGoster && anaHarita != null
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
-        anaHarita?.kisileriGoster(if (d.bagli) d.kisiler else emptyList())
+        anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
         buyukAd.textSize = if (haritada) 20f else 30f
         hat.visibility = if (haritada) View.GONE else View.VISIBLE
 
