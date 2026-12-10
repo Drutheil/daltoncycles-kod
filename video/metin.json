@@ -1,95 +1,105 @@
 {
  "baslik": [
-  "Merhaba! Daltoncycles'ı kurmak çok kolay. Hadi beraber yapalım."
+  "Merhaba! Daltoncycles'a hoş geldin. Kurulum sadece birkaç dakika sürüyor, hadi beraber yapalım."
  ],
  "mesajlar": [
-  "Emre sana WhatsApp'tan üç mesaj atacak.",
-  "Birincisi merhaba ve indirme linki. İkincisi davet kodun. Üçüncüsü de şu an izlediğin bu video."
+  "Emre sana WhatsApp'tan üç mesaj gönderecek.",
+  "Birincisi indirme linki, ikincisi davet kodun, üçüncüsü de şu an izlediğin bu video."
  ],
  "adim1": [
-  "Birinci adım.",
-  "Birinci mesajdaki mavi linke bir kere dokun.",
-  "Dosya iner. Ekranın üstünde ya da altında çıkan dosyaya dokun, açılsın.",
-  "Telefonun Samsung ise, bilinmeyen uygulama engellendi diye bir pencere çıkabilir.",
-  "Tamam'a dokun. Sonra Ayarlar'da, Güvenlik ve gizlilik, Otomatik Engelleyici bölümüne gir ve düğmeyi kapat. Sonra dosyayı yeniden aç.",
-  "Telefon, bilinmeyen kaynak diye bir şey sorarsa korkma.",
-  "Ayarlar'a dokun, düğmeyi aç, geri gel.",
+  "Birinci adım: uygulamayı indir ve kur.",
+  "Birinci mesajdaki mavi linke bir kez dokun.",
+  "Dosya iner. Ekranda çıkan dosyaya dokun ve aç.",
+  "Telefonun Samsung ise, uygulama engellendi diye bir pencere çıkabilir.",
+  "Tamam'a dokun. Ayarlar'da Güvenlik ve gizlilik, sonra Otomatik Engelleyici bölümüne gir ve düğmeyi kapat. Sonra dosyayı yeniden aç.",
+  "Telefon bilinmeyen kaynaklardan yükleme izni isterse endişelenme.",
+  "Ayarlar'a dokun, düğmeyi aç ve geri dön.",
   "Sonra Yükle'ye dokun.",
-  "Google Play Koruma, uygulamanın taranması öneriliyor derse, mavi düğmelere basma.",
-  "Onların üstündeki, Taramadan yükle yazısına dokun ve bekle."
+  "Google Play Koruma tarama önerirse mavi düğmelere basma.",
+  "Onların üstündeki Taramadan yükle yazısına dokun ve biraz bekle."
  ],
  "adim2": [
-  "İkinci adım.",
+  "İkinci adım: uygulamayı aç.",
   "Yükleme bitince Aç'a dokun.",
-  "Ya da ana ekranda sarı D yazan simgeyi bul, ona dokun."
+  "Ya da ana ekranda sarı D simgesini bul ve ona dokun."
  ],
  "adim3": [
-  "Üçüncü adım.",
+  "Üçüncü adım: davet kodunu kopyala.",
   "WhatsApp'a geri dön.",
-  "İkinci mesaja, yani davet koduna, parmağını basılı tut. Bırakma.",
-  "Üstte bir menü çıkar. Kopyala'ya dokun."
+  "İkinci mesaja, yani davet koduna parmağını basılı tut.",
+  "Üstte bir menü çıkacak. Kopyala'ya dokun."
  ],
  "adim4": [
-  "Dördüncü adım.",
-  "Daltoncycles'a geri dön.",
+  "Dördüncü adım: gruba katıl.",
+  "Daltoncycles'a geri dön. Hoş geldin ekranını göreceksin.",
   "Sarı Daveti yapıştır düğmesine dokun.",
-  "Ekranda kendi adını görürsün.",
+  "Ekranda kendi adını ve Hazırsın yazısını göreceksin.",
   "Şimdi sarı Bağlan düğmesine dokun.",
-  "Telefon izin soracak. Mikrofon, konum, SMS. Hepsine İzin ver de.",
-  "Mikrofon konuşmak için, konum harita için, SMS de kaza olursa haber vermek için."
+  "Telefon mikrofon, konum ve SMS için izin isteyecek. Hepsine İzin ver de.",
+  "Mikrofon konuşmak için, konum harita için, SMS de kaza olursa yakınlarına haber vermek için gerekli."
  ],
  "sohbet": [
   "Tebrikler, artık gruptasın!",
-  "Şimdi uygulamayı nasıl kullanacağını beraber görelim."
+  "Şimdi uygulamayı nasıl kullanacağını birlikte görelim."
  ],
  "ana": [
-  "Bu ana ekran. Ortadaki büyük sarı düğme mikrofonun.",
-  "Bir kere dokununca kırmızı olur, mikrofonun kapanır. Sen yine herkesi duyarsın.",
-  "Soldaki düğme gruptakileri gösterir. Sağdaki kırmızı telefon düğmesi sohbetten ayrılır."
+  "Bu, Sohbet ekranı. Ortadaki büyük sarı düğme senin mikrofonun.",
+  "Bir kez dokununca kırmızı olur ve mikrofonun kapanır. Bu sırada sen herkesi duymaya devam edersin.",
+  "Soldaki düğme gruptakileri gösterir. Sağdaki kırmızı telefon düğmesiyle sohbetten ayrılırsın."
+ ],
+ "menu": [
+  "En alttaki menüden uygulamanın bütün bölümlerine ulaşırsın.",
+  "Sohbet, Harita, Grup, Rotalar ve Ayarlar. Hepsine tek dokunuşla geçebilirsin."
  ],
  "harita": [
-  "Üstteki harita simgesine dokun.",
-  "Arkadaşlarını haritada görürsün. Yönetici rota çizerse sarı çizgi olarak çıkar, sıradaki durak üstte yazar."
+  "Harita'ya dokun.",
+  "Arkadaşlarını haritada görürsün. Alttaki panelden acil durum, mola ya da mesaj gönderebilirsin.",
+  "Yönetici rota çizdiyse sarı çizgi olarak görünür. Sıradaki durak da üstte yazar."
  ],
  "hizli": [
   "Hızlı mesaj düğmesi hazır mesajları açar.",
-  "Birine dokununca gruptaki herkesin kaskında sesli okunur. Sürerken interkomun ileri tuşu mesaj seçer, geri tuşu gönderir."
+  "Birine dokunduğunda mesaj gruptaki herkesin kaskında sesli okunur. Sürerken interkomun ileri tuşuyla mesaj seçer, geri tuşuyla gönderirsin."
+ ],
+ "grup": [
+  "Grup'a dokun.",
+  "Radarda kimin ne kadar uzakta olduğunu görürsün. Geride kalan biri olursa uygulama seni uyarır."
  ],
  "fisilti": [
-  "Sadece bir kişiyle konuşmak istersen, soldaki gruptakiler düğmesine dokun ve o kişinin yanındaki Fısılda'ya bas.",
-  "Mor şerit çıkar, artık seni sadece o duyar. Bitirmek için mor şeride dokun."
+  "Sadece bir kişiyle konuşmak istersen, Grup sayfasında o kişinin yanındaki Fısılda'ya dokun.",
+  "Mor şerit çıkar ve artık seni sadece o duyar. Bitirmek için mor şeride dokunman yeterli."
  ],
  "rota": [
-  "Yönetici rota gönderince ekranda sarı rota şeridi çıkar. Rota bitince Bitir'e dokunabilirsin.",
-  "Eski rotalar Ayarlar'daki Rotalarım bölümünde durur. Yıldıza dokunursan favorilere eklenir."
+  "Yönetici rota gönderdiğinde ekranda sarı rota şeridi ve yeşil Rotaya başla düğmesi çıkar.",
+  "Rota bitince Bitir'e dokunabilirsin.",
+  "Eski rotalar Rotalar bölümünde durur. Yıldıza dokunursan favorilerine eklenir."
  ],
  "aile": [
-  "Aile linki düğmesi, ailen seni merak etmesin diye var.",
-  "Gönderdiğin linke tıklayan kişi, on iki saat boyunca nerede olduğunu haritada görür.",
-  "Kapatmak için sarı düğmeye bir daha dokun."
+  "Aile düğmesi, ailen seni merak etmesin diye var.",
+  "Gönderdiğin linke dokunan kişi, on iki saat boyunca nerede olduğunu haritada görür.",
+  "Paylaşımı kapatmak için Aile izliyor düğmesine bir kez daha dokun."
  ],
  "acil": [
-  "Yolda bir sorun olursa, alttaki kırmızı Acil Yardım düğmesine dokun.",
-  "Gönder'e basınca gruptaki herkese acil durum mesajı ve konumun gider.",
-  "Arkadaşlarının ekranında da böyle kırmızı bir uyarı çıkar. Dokununca seni haritada görürler."
+  "Yolda bir sorun yaşarsan alttaki kırmızı Acil Yardım düğmesine dokun.",
+  "Gönder'e bastığında gruptaki herkese acil durum mesajı ve konumun gider.",
+  "Arkadaşlarının ekranında da böyle büyük, kırmızı bir uyarı çıkar. Dokunduklarında seni haritada görürler."
  ],
  "kaza": [
-  "Hızlı giderken düşersen telefon bunu anlar ve otuz saniye geri sayar.",
+  "Hızlı giderken düşersen telefon bunu anlar ve geri saymaya başlar.",
   "İyiysen İyiyim'e dokun, ya da interkomda sesi aç veya kıs. Uyarı iptal olur.",
   "İptal etmezsen gruba konumun gider, acil kişilerine SMS atılır ve ilk numara aranır.",
-  "Acil kişilerini sağ üstteki üç noktaya dokunup Ayarlar'da, Kaza bölümüne yaz. Kaza provası düğmesiyle de kimseye mesaj gitmeden deneyebilirsin."
+  "Acil kişilerini Ayarlar'daki Kaza uyarısı bölümüne yaz. Kaza provasıyla kimseye mesaj gitmeden deneyebilirsin."
  ],
  "auto": [
-  "Motorunda Android Auto varsa uygulama orada da açılır.",
-  "Harita, mikrofon, acil yardım ve çıkış motor ekranından da kullanılır."
+  "Motorunda Android Auto varsa, Daltoncycles müzik bölümünde görünür.",
+  "Oradan sohbete bağlanabilir, mikrofonu açıp kapatabilir, hızlı mesaj ve acil yardım gönderebilirsin."
  ],
  "cikis": [
-  "İşin bitince Çıkış'a dokun. Hem sohbetten hem uygulamadan çıkarsın."
+  "İşin bitince Çıkış'a dokun. Hem sohbetten hem de uygulamadan çıkarsın."
  ],
  "ipucu": [
-  "Son bir şey.",
-  "Kaskındaki interkomu telefona Bluetooth ile bağla. Yoksa sesi telefondan duyarsın.",
-  "Uygulamanın yeni sürümü çıkınca kendisi haber verir. Sen hiçbir şey yapma."
+  "Son olarak, birkaç ipucu.",
+  "Kaskındaki interkomu telefona Bluetooth ile bağla. Yoksa sesi telefonun hoparlöründen duyarsın.",
+  "Yeni sürüm çıktığında ekranın üstünde sarı bir şerit görünür. Güncelle'ye dokunman yeterli."
  ],
  "son": [
   "Hepsi bu kadar. İyi yolculuklar!"

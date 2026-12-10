@@ -2,7 +2,7 @@
 cumle baslangiclari SentenceBoundary ile alinir. Olmazsa cumle cumle Piper."""
 import asyncio, json, os, subprocess, sys, wave
 
-SES = os.environ.get("SES", "tr-TR-AhmetNeural")
+SES = os.environ.get("SES", "tr-TR-EmelNeural")
 metin = json.load(open("metin.json", encoding="utf-8"))
 os.makedirs("ses", exist_ok=True)
 
@@ -16,7 +16,7 @@ async def sahne_oku(ad, cumleler):
     for deneme in range(4):
         try:
             veri, sinirlar = bytearray(), []
-            async for p in edge_tts.Communicate(" ".join(cumleler), SES, rate="+2%", boundary="WordBoundary").stream():
+            async for p in edge_tts.Communicate(" ".join(cumleler), SES, rate="+0%", boundary="WordBoundary").stream():
                 if p["type"] == "audio":
                     veri += p["data"]
                 elif p["type"] in ("SentenceBoundary", "WordBoundary"):
