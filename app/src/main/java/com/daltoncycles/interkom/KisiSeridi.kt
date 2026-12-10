@@ -34,7 +34,7 @@ class KisiSeridi(private val ctx: Context, private val boy: Int = 30) {
         gorunum.visibility = if (sirali.isEmpty()) View.GONE else View.VISIBLE
         sirali.forEachIndexed { i, k ->
             val m = uzak(k)
-            val ad = k.ad.removePrefix("🏍").trim()
+            val ad = k.ad.removePrefix("🏍").trim().let { if (k.ben) ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getString("ad", "").orEmpty().ifEmpty { it } else it }
             val renk = Color.parseColor(if (k.ben) "#FFC93C" else renkler[i % renkler.size])
             val s = (boy * d).toInt()
             val hucre = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }

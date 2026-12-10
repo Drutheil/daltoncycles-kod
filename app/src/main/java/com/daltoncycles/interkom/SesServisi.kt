@@ -653,6 +653,7 @@ class SesServisi : Service() {
         Log.i("Daltoncycles", "mola istendi")
         mesajEkle(GelenMesaj("Sen", "Mola verelim ☕", System.currentTimeMillis()))
         anons("Mola isteği gönderildi")
+        UyariActivity.ac(this, "mola", benimAdim.ifEmpty { "Sen" })
         molaTakibi()
     }
 
@@ -767,6 +768,7 @@ class SesServisi : Service() {
                 mesajEkle(GelenMesaj(ad, "Mola verelim ☕", System.currentTimeMillis()))
                 titret()
                 anons("$ad mola vermek istiyor")
+                UyariActivity.ac(this, "mola", ad)
                 saatBildirim(ad, "Mola verelim")
                 molaTakibi()
             }
@@ -1133,7 +1135,9 @@ class SesServisi : Service() {
         yardim = true
         smsGitti = false
         kaza.value = KazaDurumu(0, true, yardim = true)
-        acilBildirim("Gruba acil yardım mesajı gitti", "Sorun çözülünce 'Sorun çözüldü'ye dokun", iptal = true)
+        acilBildirim("Gruba acil yardım mesajı gitti", "Sorun çözülünce 'Sorun çözüldü'ye dokun", iptal = true,
+            tamEkran = Intent(this, UyariActivity::class.java).putExtra("tur", "acil_ben").putExtra("ad", benimAdim))
+        UyariActivity.ac(this, "acil_ben", benimAdim)
         anons("Gruba acil yardım mesajı gitti")
         if (durum.value.sessiz) sessizDegistir()
         val mesaj = KazaMesaji.yardim(benimAdim, KonumTakip.benim.value).toByteArray()
@@ -1274,6 +1278,7 @@ class SesServisi : Service() {
                 val y = j.optString("t") == "yardim"
                 acil.value = acil.value + (kimlik to AcilDurum(ad, n, System.currentTimeMillis(), p, y))
                 titret()
+                if (!p) UyariActivity.ac(this, if (y) "acil" else "kaza", ad)
                 val baslik = when {
                     p -> "PROVA: $ad kaza provası yapıyor"
                     y -> "🆘 $ad acil yardım istiyor"
@@ -1290,6 +1295,7 @@ class SesServisi : Service() {
                     (if (n != null) "Konumunu görmek için dokun." else "Konumu bilinmiyor.") +
                         (if (j.has("k")) " Ses kaydı birkaç saniye içinde hazır olur." else ""),
                     iptal = false, kimlik = kimlik, nokta = n, kayit = j.optString("k").ifEmpty { null },
+                    tamEkran = if (p) null else Intent(this, UyariActivity::class.java).putExtra("tur", if (y) "acil" else "kaza").putExtra("ad", ad),
                 )
             }
             "iyi" -> {
@@ -1297,13 +1303,14 @@ class SesServisi : Service() {
                     val eski = acil.value[kimlik]
                     acil.value = acil.value - kimlik
                     anons(if (eski?.prova == true || j.optInt("p") == 1) "$ad provayı bitirdi" else if (eski?.yardim == true) "$ad sorunun çözüldüğünü bildirdi" else "$ad iyi olduğunu bildirdi")
+                    if (eski?.prova != true && j.optInt("p") != 1) UyariActivity.ac(this, "cozuldu", ad)
                     (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(kimlik.hashCode())
                 }
             }
         }
     }
 
-    private fun acilBildirim(baslik: String, metin: String, iptal: Boolean, kimlik: String? = null, nokta: Nokta? = null, kayit: String? = null) {
+    private fun acilBildirim(baslik: String, metin: String, iptal: Boolean, kimlik: String? = null, nokta: Nokta? = null, kayit: String? = null, tamEkran: Intent? = null) {
         val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         y.createNotificationChannel(NotificationChannel("acil", "Kaza uyarısı", NotificationManager.IMPORTANCE_HIGH))
         val ac = if (nokta != null) PendingIntent.getActivity(
@@ -1324,6 +1331,10 @@ class SesServisi : Service() {
             .setContentIntent(ac)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
         // Surekli (ongoing) bildirimler akilli saate aktarilmaz; bu yuzden kaydirilabilir birakildi.
+        // Uygulama arka plandayken / ekran kapaliyken de kirmizi ekran one gelsin
+        if (tamEkran != null) b.setFullScreenIntent(
+            PendingIntent.getActivity(this, 44, tamEkran.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT), true,
+        )
         if (iptal) b.addAction(0, "İyiyim", pi(KAZA_IPTAL, 42))
         if (kayit != null) b.addAction(
             0, "Ses kaydını dinle",

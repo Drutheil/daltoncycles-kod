@@ -233,9 +233,15 @@ class KazaCihazTest {
             ekran.onActivity {
                 assertEquals("SORUN ÇÖZÜLDÜ", it.window.decorView.findViewWithTag<android.widget.TextView>("kazaIptal").text.toString())
             }
+            // Kirmizi ekran her seyin onunde; "Sorun çözüldü"ye basinca yesile doner
+            val ui = androidx.test.uiautomator.UiDevice.getInstance(ins)
+            val cozBtn = ui.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("SORUN ÇÖZÜLDÜ")), 5000)
+            assertTrue("kirmizi tam ekran acilmali", cozBtn != null && ui.hasObject(androidx.test.uiautomator.By.textContains("acil yardım mesajı")))
             kabuk("screencap -p /data/local/tmp/28-acil-yardim.png")
-            ctx.startService(Intent(ctx, SesServisi::class.java).setAction(SesServisi.KAZA_IPTAL))
+            cozBtn.click()
             bekle("acil yardim bitti", 5) { SesServisi.kaza.value == null }
+            assertTrue("yesil cozuldu ekrani", ui.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Sorun çözüldü")), 3000))
+            ui.wait(androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.text("Sorun çözüldü")), 6000)
             Thread.sleep(1500)
             assertTrue("acil yardimda SMS gitmemeli", smsler.isEmpty())
             assertTrue(gunluk().contains("anons: Gruba sorunun çözüldüğü bildirildi"))
@@ -243,6 +249,8 @@ class KazaCihazTest {
             ins.runOnMainSync { SesServisi.testVeri!!("u-can", "Can", KazaMesaji.yardim("Can", Nokta(41.0, 29.0))) }
             bekle("yardim uyarisi", 5) { SesServisi.acil.value["u-can"]?.yardim == true }
             assertTrue(gunluk().contains("anons: Dikkat! Can acil yardım istiyor"))
+            assertTrue("digerlerinde kirmizi ekran", ui.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Can acil yardım istiyor")), 5000))
+            kabuk("screencap -p /data/local/tmp/38-acil-diger.png")
             Thread.sleep(800)
             ekran.onActivity {
                 assertTrue(it.window.decorView.findViewWithTag<android.widget.TextView>("acilSerit").text.contains("Can acil yardım istiyor"))
@@ -250,6 +258,8 @@ class KazaCihazTest {
             ins.runOnMainSync { SesServisi.testVeri!!("u-can", "Can", KazaMesaji.iyi("Can")) }
             bekle("yardim kalkti", 5) { SesServisi.acil.value.isEmpty() }
             assertTrue(gunluk().contains("anons: Can sorunun çözüldüğünü bildirdi"))
+            assertTrue("digerlerinde yesil cozuldu", ui.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Sorun çözüldü")), 5000))
+            ui.wait(androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.text("Sorun çözüldü")), 7000)
 
             // Baskasinin provasi PROVA olarak gorunur
             ins.runOnMainSync { SesServisi.testVeri!!("u-ali", "Ali", KazaMesaji.json("Ali", null, null, true)) }

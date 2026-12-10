@@ -180,7 +180,8 @@ class HaritaCizim(private val ctx: Context) {
         p.color = Color.parseColor(renk); c.drawCircle(m, cy, r, p)
         p.color = ZEMIN; p.textAlign = Paint.Align.CENTER; p.textSize = 15 * d
         p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        c.drawText((ad.firstOrNull { it.isLetter() } ?: '?').uppercase(), m, cy - (p.descent() + p.ascent()) / 2, p)
+        val basAd = if (ad == "Sen") benimAdim().ifEmpty { ad } else ad
+        c.drawText((basAd.firstOrNull { it.isLetter() } ?: '?').uppercase(), m, cy - (p.descent() + p.ascent()) / 2, p)
         // ad etiketi
         val ust = 2 * r + 8 * d
         p.color = ZEMIN
