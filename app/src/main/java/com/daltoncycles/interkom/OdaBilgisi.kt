@@ -62,8 +62,8 @@ object HizliMesaj {
  * sonra geriDonus metrenin altina inince YETISTI. Sinyal yoksa (mesafe null) durum degismez.
  */
 class GerideKontrol(
-    private val esik: Double = 1500.0,
-    private val geriDonus: Double = 800.0,
+    var esik: Double = 1500.0,
+    var geriDonus: Double = 800.0,
     private val sureMs: Long = 30_000,
 ) {
     enum class Olay { GERIDE, YETISTI }

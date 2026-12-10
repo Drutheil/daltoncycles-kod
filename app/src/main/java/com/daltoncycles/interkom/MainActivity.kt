@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     // Ana ekran
     private lateinit var rozet: TextView
     private lateinit var davetUst: View
+    private lateinit var yoneticiEtiket: View
     private lateinit var guncelleme: TextView
     private lateinit var yorunge: Yorunge
     private lateinit var karsilama: LinearLayout
@@ -633,6 +634,24 @@ class MainActivity : ComponentActivity() {
 
         // Yol uyarilari
         addView(etiket("YOL UYARILARI"), olcu(DOLU, SAR, ust = 22))
+        val gerideBaslik = yazi("", 15f, BEYAZ)
+        fun gerideYaz(m: Int) { gerideBaslik.text = "Geride kalma uyarısı: $m m" }
+        val gerideM = k.getInt(SesServisi.GERIDE_MESAFE, 500).coerceIn(100, 1000)
+        gerideYaz(gerideM)
+        addView(gerideBaslik, olcu(DOLU, SAR, ust = 8))
+        addView(yazi("Liderden bu kadar uzaklaşınca sana ve lidere haber verilir (100–1000 m).", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
+        addView(android.widget.SeekBar(context).apply {
+            tag = "gerideMesafe"
+            max = 18 // 100..1000, 50 m adim
+            progress = (gerideM - 100) / 50
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar, p: Int, kullanici: Boolean) { gerideYaz(100 + p * 50) }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar) {
+                    k.edit().putInt(SesServisi.GERIDE_MESAFE, 100 + s.progress * 50).apply()
+                }
+            })
+        }, olcu(DOLU, SAR, ust = 6))
         addView(anahtarSatiri("Radar uyarısı", "EGM'nin yayımladığı EDS ve radar noktalarına 600 m kala kaskta söyler (gezici radarlar listede yok)",
             "radarAcik", k.getBoolean(YolIzleyici.RADAR_ACIK, true)) { a -> k.edit().putBoolean(YolIzleyici.RADAR_ACIK, a).apply() }, olcu(DOLU, SAR, ust = 8))
         addView(anahtarSatiri("İstanbul trafik duyuruları", "İBB'nin kaza, yol çalışması ve kapalı şerit duyurularını 3 km kala söyler",
@@ -769,8 +788,9 @@ class MainActivity : ComponentActivity() {
         addView(sesListe)
         sesleriGoster()
 
-        // Yonetici girisi
-        addView(etiket("YÖNETİCİ"), olcu(DOLU, SAR, ust = 22))
+        // Yonetici girisi (davetle katilan uyelerde hic gorunmez)
+        yoneticiEtiket = etiket("YÖNETİCİ")
+        addView(yoneticiEtiket, olcu(DOLU, SAR, ust = 22))
         girisKutusu = dikey()
         girisKullanici = alan("Kullanıcı adı", "girisKullanici", kaydet = false)
         girisSifre = alan("Şifre", "girisSifre", kaydet = false).apply {
@@ -1482,7 +1502,9 @@ class MainActivity : ComponentActivity() {
         rozet.visibility = if (yonetici || yetkili) View.VISIBLE else View.GONE
         rozet.text = if (yonetici) "YÖNETİCİ" else "YETKİLİ"
         val oturum = YoneticiGiris.acikMi(this)
-        girisKutusu.visibility = if (oturum) View.GONE else View.VISIBLE
+        val uye = g is Giris.Uye
+        girisKutusu.visibility = if (oturum || uye) View.GONE else View.VISIBLE
+        yoneticiEtiket.visibility = if (uye && !oturum) View.GONE else View.VISIBLE
         oturumKutusu.visibility = if (oturum) View.VISIBLE else View.GONE
         davetUst.visibility = if (yonetici) View.VISIBLE else View.GONE
 

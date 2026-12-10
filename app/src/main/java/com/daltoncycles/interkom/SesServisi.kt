@@ -722,6 +722,9 @@ class SesServisi : Service() {
 
     private fun gerideBak(o: Room, n: Nokta, gk: GerideKontrol) {
         if (benLider()) return
+        // Ayardaki mesafe aninda gecerli
+        val e = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getInt(GERIDE_MESAFE, 500).coerceIn(100, 1000).toDouble()
+        gk.esik = e; gk.geriDonus = e * 0.5
         val r = rota.value
         val lider = durum.value.kisiler.firstOrNull { !it.ben && if (r != null) it.ad == r.liderAd else it.yonetici } ?: return
         val lk = konumlar.value[lider.kimlik]?.takeIf { System.currentTimeMillis() - it.zaman < 60_000 }
@@ -1345,7 +1348,8 @@ class SesServisi : Service() {
         var basladi = false
         var sonGonderim = 0L
         var sonGeride = 0L
-        val gk = GerideKontrol(sureMs = gerideSureMs)
+        val gerideEsik = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getInt(GERIDE_MESAFE, 500).coerceIn(100, 1000).toDouble()
+        val gk = GerideKontrol(esik = gerideEsik, geriDonus = gerideEsik * 0.5, sureMs = gerideSureMs)
         try {
             // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
             delay(5000)
@@ -1638,6 +1642,7 @@ class SesServisi : Service() {
         const val ACIL_YARDIM = "acil_yardim"
         const val ROTA_BASLA = "rota_basla"
         const val MOLA = "mola"
+        const val GERIDE_MESAFE = "geride_mesafe"
         /** Coku arastirmasi icin: mikrofon sonrasi ses isleyicisini (gurultu filtresi) devre disi birak. */
         @Volatile var isleyiciKapali = false
         const val CIKIS = "cikis"

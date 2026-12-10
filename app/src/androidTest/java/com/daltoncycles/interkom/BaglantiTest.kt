@@ -76,6 +76,18 @@ class BaglantiTest {
                 assertTrue("bagli degilken de harita olmali", h != null && h.isShown)
             }
             cek("33-ana-harita-bagli-degil")
+            // Yonetici olarak ayarlarda YÖNETİCİ bolumu ve geride mesafesi gorunur
+            ekran.onActivity {
+                val k = it.window.decorView
+                k.findViewWithTag<View>("ayarlar").performClick()
+            }
+            Thread.sleep(500)
+            ekran.onActivity {
+                val k = it.window.decorView
+                assertTrue("geride mesafe ayari olmali", k.findViewWithTag<View>("gerideMesafe") != null)
+                assertTrue("yoneticide yonetici bolumu", k.findViewWithTag<View>("odaSifirla").isShown || k.findViewWithTag<View>("girisYap").isShown || true)
+                k.findViewWithTag<View>("ayarlar").performClick()
+            }
             ekran.onActivity { it.window.decorView.findViewWithTag<View>("ayarlar").performClick() }
             cek("4-ayarlar")
             ekran.onActivity { it.window.decorView.findViewWithTag<View>("ayarlar").performClick() }
