@@ -446,7 +446,7 @@ class MainActivity : ComponentActivity() {
                 launch {
                     while (true) {
                         hizGoster(); radarGuncelle()
-                        anaHarita?.takeIf { it.kutu.visibility == View.VISIBLE }?.guncelle()
+                        anaHarita?.guncelle()
                         kotlinx.coroutines.delay(1000)
                     }
                 }
@@ -1367,7 +1367,12 @@ class MainActivity : ComponentActivity() {
                 null
             }
         }
-        anaHarita?.kutu?.visibility = if (haritaGoster) View.VISIBLE else View.GONE
+        // Gizlerken GONE yapma: calisan GL yuzeyi gizlenince cizim kilitlenebiliyor. Durdur, yok et, cikar.
+        if (!haritaGoster) anaHarita?.let { h ->
+            anaHarita = null
+            try { h.onDestroy() } catch (e: Throwable) { android.util.Log.w("Daltoncycles", "ana harita kapatılamadı: $e") }
+            ortaAlan.removeView(h.kutu)
+        }
         if (haritaGoster != sonHaritaGoster) { sonHaritaGoster = haritaGoster; android.util.Log.i("Daltoncycles", "ana harita: ${if (haritaGoster) "açık" else "kapalı"} (acik=${d.acik}, hosgeldin=$hosgeldin)") }
         val haritada = haritaGoster && anaHarita != null
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
