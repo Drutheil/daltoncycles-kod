@@ -311,29 +311,29 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, HaritaActivity::class.java)) }
         }
         ana.addView(acilSerit, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(10) })
-        hizliDugme = yazi("📢  Hızlı mesaj", 14f, BEYAZ, kalin = true).apply {
+        hizliDugme = yazi("📢  Hızlı mesaj", 13f, BEYAZ, kalin = true).apply {
             tag = "hizliAc"
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = basilir(kutu(YUZEY, 99))
             visibility = View.GONE
             setOnClickListener { sayfaAc(hizliSayfa) }
         }
         val dugmeSatiri = LinearLayout(this).apply { gravity = Gravity.CENTER }
         dugmeSatiri.addView(hizliDugme, LinearLayout.LayoutParams(SAR, SAR))
-        molaDugme = yazi("☕  Mola", 14f, BEYAZ, kalin = true).apply {
+        molaDugme = yazi("☕  Mola", 13f, BEYAZ, kalin = true).apply {
             tag = "molaDugme"
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = basilir(kutu(YUZEY, 99))
             visibility = View.GONE
             setOnClickListener { startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.MOLA)) }
         }
         dugmeSatiri.addView(molaDugme, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(10) })
-        aileDugme = yazi("👪  Aile linki", 14f, BEYAZ, kalin = true).apply {
+        aileDugme = yazi("👪  Aile", 13f, BEYAZ, kalin = true).apply {
             tag = "aileDugme"
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = basilir(kutu(YUZEY, 99))
             setOnClickListener { aileBasildi() }
         }
@@ -358,23 +358,23 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { if (SesServisi.fisilti.value != null) komut(SesServisi.FISILTI_BITIR) }
         }
         ana.addView(fisiltiSerit, LinearLayout.LayoutParams(SAR, SAR).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        trafikYazi = yazi("", 14f, BEYAZ, kalin = true).apply {
+        trafikYazi = yazi("", 12f, BEYAZ, kalin = true).apply {
             tag = "trafik"; gravity = Gravity.CENTER; visibility = View.GONE
-            setPadding(dp(14), dp(6), dp(14), dp(6)); background = kutu(YUZEY, 16)
+            setPadding(dp(12), dp(4), dp(12), dp(4)); background = kutu(YUZEY, 12)
         }
         ana.addView(trafikYazi, olcu(DOLU, SAR, ust = 8))
 
         // Alt dugmeler
         val alt = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        kisilerDugme = ikonDugme(R.drawable.i_grup, BEYAZ, YUZEY2, 64) { sayfaAc(kisiSayfa) }.apply { contentDescription = "Odadakiler" }
-        alt.addView(kisilerDugme, LinearLayout.LayoutParams(dp(64), dp(64)))
+        kisilerDugme = ikonDugme(R.drawable.i_grup, BEYAZ, YUZEY2, 52) { sayfaAc(kisiSayfa) }.apply { contentDescription = "Odadakiler" }
+        alt.addView(kisilerDugme, LinearLayout.LayoutParams(dp(52), dp(52)))
         mikrofon = FrameLayout(this).apply {
             tag = "mikrofon"
             setOnClickListener { komut(SesServisi.SESSIZ) }
         }
         mikrofonIkon = ImageView(this).apply { setImageResource(R.drawable.i_mik) }
-        mikrofon.addView(mikrofonIkon, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
-        alt.addView(mikrofon, LinearLayout.LayoutParams(dp(88), dp(88)).apply { marginStart = dp(28); marginEnd = dp(28) })
+        mikrofon.addView(mikrofonIkon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+        alt.addView(mikrofon, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(24); marginEnd = dp(24) })
         baglan = FrameLayout(this).apply {
             tag = "baglan"
             setOnClickListener { baglanBasildi() }
@@ -382,17 +382,17 @@ class MainActivity : ComponentActivity() {
         baglanYazi = yazi("Bağlan", 17f, KOYU, kalin = true).apply { gravity = Gravity.CENTER }
         baglanIkon = ImageView(this).apply { setImageResource(R.drawable.i_ayril) }
         baglan.addView(baglanYazi, FrameLayout.LayoutParams(DOLU, DOLU))
-        baglan.addView(baglanIkon, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
-        alt.addView(baglan, LinearLayout.LayoutParams(dp(64), dp(64)))
-        ana.addView(alt, olcu(DOLU, SAR, ust = 26))
-        mikrofonYazi = yazi("", 12f, SOLUK).apply { gravity = Gravity.CENTER }
-        ana.addView(mikrofonYazi, olcu(DOLU, SAR, ust = 10))
+        baglan.addView(baglanIkon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        alt.addView(baglan, LinearLayout.LayoutParams(dp(52), dp(52)))
+        ana.addView(alt, olcu(DOLU, SAR, ust = 12))
+        mikrofonYazi = yazi("", 11f, SOLUK).apply { gravity = Gravity.CENTER }
+        ana.addView(mikrofonYazi, olcu(DOLU, SAR, ust = 4))
         // Acil yardim ve cikis
         val acilSatir = LinearLayout(this)
         acilSatir.addView(dugme("🆘  ACİL YARDIM", Color.parseColor("#E5322D"), BEYAZ, 16f) { acilYardimBasildi() }.apply { tag = "acilYardim" },
-            LinearLayout.LayoutParams(0, dp(54), 1.4f))
+            LinearLayout.LayoutParams(0, dp(48), 1.4f))
         acilSatir.addView(dugme("Çıkış", YUZEY2, BEYAZ, 15f) { cikisBasildi() }.apply { tag = "cikis" },
-            LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(10) })
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(10) })
         ana.addView(acilSatir, olcu(DOLU, SAR, ust = 18))
 
         // Alt sayfalar
@@ -1091,7 +1091,7 @@ class MainActivity : ComponentActivity() {
         val a = AileLink.durum.value
         val d = SesServisi.durum.value
         aileDugme.visibility = if (a != null || d.acik) View.VISIBLE else View.GONE
-        aileDugme.text = if (a != null) "👪  Aile izliyor · Kapat" else "👪  Aile linki"
+        aileDugme.text = if (a != null) "👪  Aile izliyor" else "👪  Aile"
         aileDugme.setTextColor(if (a != null) KOYU else BEYAZ)
         aileDugme.background = basilir(kutu(if (a != null) SARI else YUZEY, 99))
     }
@@ -1552,7 +1552,8 @@ class MainActivity : ComponentActivity() {
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
         anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
-        buyukAd.textSize = if (haritada) 20f else 30f
+        buyukAd.textSize = if (haritada) 18f else 30f
+        durumYazi.textSize = if (haritada) 12f else 15f
         hat.visibility = if (haritada) View.GONE else View.VISIBLE
 
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
@@ -1596,7 +1597,7 @@ class MainActivity : ComponentActivity() {
             else -> "Mikrofon açık"
         }
         baglan.visibility = if (hosgeldin) View.GONE else View.VISIBLE
-        (baglan.layoutParams as LinearLayout.LayoutParams).width = if (d.acik) dp(64) else DOLU
+        (baglan.layoutParams as LinearLayout.LayoutParams).width = if (d.acik) dp(52) else DOLU
         baglan.requestLayout()
         baglan.background = basilir(if (d.acik) daire(KIRMIZI_SOLUK) else kutu(SARI, 99))
         baglanYazi.visibility = if (d.acik) View.GONE else View.VISIBLE

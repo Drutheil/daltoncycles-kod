@@ -57,7 +57,7 @@ object RotaDeneme {
             Surucu("Can", 0.0, 62.0, 0.9),
         )
         calisiyor.value = true
-        SesServisi.gelenMesaj.value = GelenMesaj("Deneme", "Rota denemesi başladı (sadece sende)", System.currentTimeMillis())
+        SesServisi.mesajEkle(GelenMesaj("Deneme", "Rota denemesi başladı (sadece sende)", System.currentTimeMillis()))
         is_ = kapsam.launch {
             val bas = System.currentTimeMillis()
             var sonMesaj = bas
@@ -84,15 +84,15 @@ object RotaDeneme {
                     val ara = (ahmet.metre - veli.metre + toplam) % toplam
                     if (!gerideSoylendi && ara > 1500) {
                         gerideSoylendi = true
-                        SesServisi.gelenMesaj.value = GelenMesaj("🏍 Veli", "Liderden ${Rota.mesafeMetni(ara)} geride kaldı", simdi)
+                        SesServisi.mesajEkle(GelenMesaj("🏍 Veli", "Liderden ${Rota.mesafeMetni(ara)} geride kaldı", simdi))
                     } else if (gerideSoylendi && ara < 500) {
                         gerideSoylendi = false
-                        SesServisi.gelenMesaj.value = GelenMesaj("🏍 Veli", "Gruba yetişti", simdi)
+                        SesServisi.mesajEkle(GelenMesaj("🏍 Veli", "Gruba yetişti", simdi))
                     }
                     if (simdi - sonMesaj > Random.nextLong(18_000, 35_000)) {
                         sonMesaj = simdi
                         val kim = suruculer.random()
-                        SesServisi.gelenMesaj.value = GelenMesaj("🏍 " + kim.ad, HizliMesaj.liste.random(), simdi)
+                        SesServisi.mesajEkle(GelenMesaj("🏍 " + kim.ad, HizliMesaj.liste.random(), simdi))
                     }
                     delay(1000)
                 }

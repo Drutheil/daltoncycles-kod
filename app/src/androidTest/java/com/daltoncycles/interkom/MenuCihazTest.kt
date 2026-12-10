@@ -74,6 +74,18 @@ class MenuCihazTest {
             assertTrue("sahte motorlar konumlarda olmali", SesServisi.konumlar.value.keys.count { it.startsWith("sim-") } == 4)
             e.onActivity { assertTrue("kisi seridi gorunmeli", it.window.decorView.findViewWithTag<View>("kisiSerit").isShown) }
             kabuk("screencap -p /data/local/tmp/36-rota-denemesi.png")
+            // Tam ekran haritada da: altta odadakiler yan yana ve son hizli mesajlar
+            SesServisi.mesajEkle(GelenMesaj("🏍 Ahmet", "Benzin alalım", System.currentTimeMillis()))
+            ActivityScenario.launch(HaritaActivity::class.java).use { h ->
+                Thread.sleep(4000)
+                h.onActivity {
+                    val k = it.window.decorView
+                    assertTrue("harita paneli", k.findViewWithTag<View>("haritaPanel").isShown)
+                    assertTrue("haritada kisiler", k.findViewWithTag<View>("kisiSerit").isShown)
+                    assertTrue("haritada mesajlar", k.findViewWithTag<View>("mesajListesi").isShown)
+                }
+                kabuk("screencap -p /data/local/tmp/37-harita-panel.png")
+            }
             ins.runOnMainSync { RotaDeneme.dur() }
             assertTrue("deneme bitince temizlenmeli", SesServisi.konumlar.value.keys.none { it.startsWith("sim-") })
 

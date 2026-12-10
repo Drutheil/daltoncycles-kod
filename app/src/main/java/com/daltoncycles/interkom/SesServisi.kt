@@ -651,7 +651,7 @@ class SesServisi : Service() {
     private fun molaIste() {
         if (!yayinla(org.json.JSONObject().put("t", "mola").toString())) return anons("Sohbete bağlı değilsin")
         Log.i("Daltoncycles", "mola istendi")
-        gelenMesaj.value = GelenMesaj("Sen", "Mola verelim ☕", System.currentTimeMillis())
+        mesajEkle(GelenMesaj("Sen", "Mola verelim ☕", System.currentTimeMillis()))
         anons("Mola isteği gönderildi")
         molaTakibi()
     }
@@ -673,7 +673,7 @@ class SesServisi : Service() {
                             molaDurumu.value = "molada"
                             Log.i("Daltoncycles", "mola verildi")
                             anons("Mola verildi. İyi dinlenmeler")
-                            gelenMesaj.value = GelenMesaj("Mola", "Mola verildi ☕", System.currentTimeMillis())
+                            mesajEkle(GelenMesaj("Mola", "Mola verildi ☕", System.currentTimeMillis()))
                         }
                         MolaTakip.Olay.BITTI -> {
                             val s = t.sureMetni(System.currentTimeMillis())
@@ -746,7 +746,7 @@ class SesServisi : Service() {
     private fun hizliIsle(ad: String, j: org.json.JSONObject) {
         when (j.optString("t")) {
             "m" -> HizliMesaj.liste.getOrNull(j.optInt("i", -1))?.let {
-                gelenMesaj.value = GelenMesaj(ad, it, System.currentTimeMillis())
+                mesajEkle(GelenMesaj(ad, it, System.currentTimeMillis()))
                 titret()
                 anons("$ad: $it")
                 saatBildirim(ad, it)
@@ -764,7 +764,7 @@ class SesServisi : Service() {
             }
             "yetisti" -> if (benLider()) anons("$ad gruba yetişti")
             "mola" -> {
-                gelenMesaj.value = GelenMesaj(ad, "Mola verelim ☕", System.currentTimeMillis())
+                mesajEkle(GelenMesaj(ad, "Mola verelim ☕", System.currentTimeMillis()))
                 titret()
                 anons("$ad mola vermek istiyor")
                 saatBildirim(ad, "Mola verelim")
@@ -1620,6 +1620,12 @@ class SesServisi : Service() {
         val baslaMesaji = MutableStateFlow<BaslaMesaji?>(null)
         /** Son gelen hizli mesaj: ekranlarda ust seritte gosterilir. */
         val gelenMesaj = MutableStateFlow<GelenMesaj?>(null)
+        /** Son hizli mesajlar (en eski basta, en fazla 10). */
+        val mesajlar = MutableStateFlow<List<GelenMesaj>>(emptyList())
+        fun mesajEkle(m: GelenMesaj) {
+            gelenMesaj.value = m
+            mesajlar.value = (mesajlar.value + m).takeLast(10)
+        }
         /** null, "istendi" ya da "molada". */
         val molaDurumu = MutableStateFlow<String?>(null)
         /** Odadaki diger kisilerin son konumlari (kimlik -> konum). */

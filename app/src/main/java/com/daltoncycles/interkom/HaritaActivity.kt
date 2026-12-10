@@ -59,6 +59,8 @@ class HaritaActivity : ComponentActivity() {
     private lateinit var mikIkon: ImageView
     private var ilkKamera = false
     private val cizim by lazy { HaritaCizim(this) }
+    private val kisiSerit by lazy { KisiSeridi(this, boy = 34) }
+    private val mesajListe by lazy { MesajListesi(this, adet = 3) }
 
     private val SARI = Color.parseColor("#FFC93C")
     private val ZEMIN = Color.parseColor("#0E0F14")
@@ -129,6 +131,17 @@ class HaritaActivity : ComponentActivity() {
         alt.addView(bitirDugme, LinearLayout.LayoutParams(-2, dp(56)).apply { marginEnd = dp(8) })
         alt.addView(rotaDugme, LinearLayout.LayoutParams(-2, dp(56)))
         kok.addView(alt, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(22)) })
+
+        // Alt panel: son hizli mesajlar ve odadakiler yan yana (yolda buradan takip)
+        val panel = LinearLayout(this).apply {
+            tag = "haritaPanel"
+            orientation = LinearLayout.VERTICAL
+            background = kutu(Color.parseColor("#E60E0F14"), 18)
+            elevation = dp(6).toFloat()
+        }
+        panel.addView(mesajListe.gorunum)
+        panel.addView(kisiSerit.gorunum)
+        kok.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(92)) })
         setContentView(kok)
 
         harita.getMapAsync { m ->
@@ -149,6 +162,9 @@ class HaritaActivity : ComponentActivity() {
                 try {
                     while (true) {
                         ciz()
+                        val d = SesServisi.durum.value
+                        kisiSerit.goster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
+                        mesajListe.goster(SesServisi.mesajlar.value.filter { System.currentTimeMillis() - it.zaman < 30 * 60_000L })
                         delay(1000)
                     }
                 } finally {
