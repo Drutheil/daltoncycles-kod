@@ -44,6 +44,13 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     }
     fun kisileriGoster(kisiler: List<Kisi>) = serit.goster(kisiler)
 
+    private val cekici = HaritaResmi(ctx)
+    private var calisiyor = false
+    private var mesgul = false
+    private var sonCekim = 0L
+    @Volatile var hazir = false
+        private set
+
     /** Saniyede bir cagrilir; hiza gore 2-4 sn'de bir yeni resim ceker. */
     fun guncelle() {
         if (!calisiyor || mesgul || kutu.width < 16 || kutu.height < 16) return
