@@ -16,6 +16,8 @@ data class OdaBilgisi(
     val geride: Int = 500,
     /** Yoneticinin herkese caldirdigi sesler: olay adi -> dosya ozeti. */
     val sesler: Map<String, String> = emptyMap(),
+    /** Seslerin sahibi (yoneticinin adi): o girince/cikinca odadakiler onun sesini duyar. */
+    val sesSahibi: String = "",
 ) {
     fun yaz(): String = JSONObject()
         .put("v", 2)
@@ -23,6 +25,7 @@ data class OdaBilgisi(
         .put("yasak", JSONObject().apply { yasak.forEach { (k, a) -> put(k, a) } })
         .put("geride", geride)
         .put("sesler", JSONObject().apply { sesler.forEach { (k, v) -> put(k, v) } })
+        .put("sesSahibi", sesSahibi)
         .toString()
 
     companion object {
@@ -40,6 +43,7 @@ data class OdaBilgisi(
                             yasakVar = y != null,
                             geride = j.optInt("geride", 500).coerceIn(100, 1000),
                             sesler = j.optJSONObject("sesler")?.let { s -> s.keys().asSequence().associateWith { s.optString(it) } }.orEmpty(),
+                            sesSahibi = j.optString("sesSahibi"),
                         )
                     }
                     else -> OdaBilgisi()

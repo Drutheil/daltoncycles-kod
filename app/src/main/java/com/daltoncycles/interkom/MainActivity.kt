@@ -1228,7 +1228,8 @@ class MainActivity : ComponentActivity() {
                 // Yoneticinin sesi odanin sesi olur: herkes duyar
                 startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.ODA_SES_PAYLAS).putExtra("olay", o.name))
             }
-            uyar(hata ?: if (SesServisi.durum.value.yonetebilir) "${o.baslik}: $ad (odadaki herkes duyacak)" else "${o.baslik}: $ad")
+            uyar(hata ?: if (SesServisi.durum.value.yonetebilir && o in Sesler.paylasilan)
+                "${o.baslik}: $ad (sen girip çıkınca odadakiler de duyacak)" else "${o.baslik}: $ad")
         }
     }
 

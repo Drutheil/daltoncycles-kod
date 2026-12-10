@@ -138,7 +138,7 @@ class SesServisi : Service() {
 
     private fun cal(olay: Sesler.Olay, metin: String, isim: String? = null) {
         if (durum.value.aramada) return
-        val f = Sesler.calinacak(this, olay, odaBilgisi.value.sesler)
+        val f = Sesler.calinacak(this, olay, odaBilgisi.value, isim)
         if (f == null) return anons(metin)
         if (calici?.isActive != true) calici = kapsam.launch { for (c in calmaSirasi) oynat(c) }
         calmaSirasi.trySend(Calinacak.Dosya(f.path, olay.name))
@@ -199,7 +199,7 @@ class SesServisi : Service() {
             MOLA -> molaIste()
             ODA_SES_PAYLAS -> intent.getStringExtra("olay")?.let { a ->
                 val o = try { Sesler.Olay.valueOf(a) } catch (e: Exception) { null }
-                if (o != null) kapsam.launch { odaSesleriniEsitle(zorla = o) }
+                if (o != null && o in Sesler.paylasilan) kapsam.launch { odaSesleriniEsitle(zorla = o) }
             }
             ODA_SES_SIL -> intent.getStringExtra("olay")?.let { a ->
                 try { odaSesiniSil(Sesler.Olay.valueOf(a)) } catch (e: Exception) { }
@@ -682,14 +682,14 @@ class SesServisi : Service() {
     private suspend fun odaSesleriniEsitle(zorla: Sesler.Olay? = null) {
         if (!durum.value.bagli) return
         if (durum.value.yonetebilir) {
-            for (o in Sesler.Olay.values()) {
+            for (o in Sesler.paylasilan) {
                 if (zorla != null && o != zorla) continue
                 val f = Sesler.dosya(this, o) ?: continue
                 val b = withContext(Dispatchers.IO) { f.readBytes() }
                 val h = Sesler.ozet(b)
-                if (zorla == null && odaBilgisi.value.sesler.containsKey(o.name)) continue
+                if (zorla == null && odaBilgisi.value.sesler[o.name] == h && odaBilgisi.value.sesSahibi == benimAdim) continue
                 Sesler.odaKaydet(this, o, b, h)
-                val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler + (o.name to h)) } }
+                val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler + (o.name to h), sesSahibi = benimAdim) } }
                 if (hata != null) { Log.w("Daltoncycles", "oda sesi yazılamadı: $hata"); continue }
                 sesGonder(o, h, emptyList())
                 Log.i("Daltoncycles", "oda sesi paylaşıldı: ${o.name}")

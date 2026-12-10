@@ -36,10 +36,24 @@ object Sesler {
         return true
     }
 
-    /** Calinacak dosya: odanin guncel sesi varsa o, yoksa telefonun kendi sesi. */
-    fun calinacak(ctx: Context, o: Olay, odadakiler: Map<String, String>): File? {
-        val h = odadakiler[o.name]
-        if (h != null && odaOzet(ctx, o) == h) return odaDosya(ctx, o)
+    /** Odaya paylasilan sesler: yoneticinin giris sesi ("Sen bağlanınca") ve cikis sesi ("Biri gidince"). */
+    val paylasilan = listOf(Olay.BAGLANDIN, Olay.BIRI_GITTI)
+
+    /**
+     * Calinacak dosya. Gelen/giden yoneticiyse (seslerin sahibi) odadakiler onun giris/cikis sesini duyar;
+     * diger her durumda telefonun kendi sesi (yeni giren kendi "Sen bağlanınca" sesini duyar).
+     */
+    fun calinacak(ctx: Context, o: Olay, oda: OdaBilgisi, kimIcin: String?): File? {
+        val sahibinki = kimIcin != null && oda.sesSahibi.isNotEmpty() && kimIcin == oda.sesSahibi
+        val ortak = when {
+            sahibinki && o == Olay.BIRI_GELDI -> Olay.BAGLANDIN
+            sahibinki && o == Olay.BIRI_GITTI -> Olay.BIRI_GITTI
+            else -> null
+        }
+        if (ortak != null) {
+            val h = oda.sesler[ortak.name]
+            if (h != null && odaOzet(ctx, ortak) == h) return odaDosya(ctx, ortak)
+        }
         return dosya(ctx, o)
     }
 
