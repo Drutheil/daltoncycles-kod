@@ -96,6 +96,7 @@ class HaritaActivity : ComponentActivity() {
     }
     private val mesajListe by lazy { MesajListesi(this, adet = 3) }
 
+    private val ALT_MENU = MainActivity.ALT_MENU
     private val SARI = Color.parseColor("#FFC93C")
     private val ZEMIN = Color.parseColor("#0E0F14")
     private val YUZEY = Color.parseColor("#1A1C25")
@@ -164,7 +165,37 @@ class HaritaActivity : ComponentActivity() {
         }
         alt.addView(bitirDugme, LinearLayout.LayoutParams(-2, dp(56)).apply { marginEnd = dp(8) })
         alt.addView(rotaDugme, LinearLayout.LayoutParams(-2, dp(56)))
-        kok.addView(alt, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(22)) })
+        kok.addView(alt, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(ALT_MENU + 14)) })
+
+        // Alt menu: ana ekrandakiyle ayni, burada da sabit (Harita secili)
+        val menu = LinearLayout(this).apply {
+            tag = "altMenu"; setBackgroundColor(Color.parseColor("#12131A")); gravity = Gravity.CENTER_VERTICAL; elevation = dp(8).toFloat()
+        }
+        fun oge(ad: String, etiket: String, ikon: Int) {
+            val on = ad == "harita"
+            val hucre = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; tag = "menu-$ad"; contentDescription = etiket
+                setOnClickListener {
+                    if (ad == "harita") return@setOnClickListener
+                    startActivity(android.content.Intent(this@HaritaActivity, MainActivity::class.java).putExtra("sekme", ad)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    finish()
+                    overridePendingTransition(0, 0)
+                }
+            }
+            val hap = FrameLayout(this).apply { if (on) background = kutu(Color.parseColor("#33FFC93C"), 99) }
+            hap.addView(ImageView(this).apply { setImageResource(ikon); imageTintList = ColorStateList.valueOf(if (on) SARI else SOLUK) },
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            hucre.addView(hap, LinearLayout.LayoutParams(dp(56), dp(30)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            hucre.addView(yazi(etiket, 11f, if (on) SARI else SOLUK, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            menu.addView(hucre, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        oge("sohbet", "Sohbet", R.drawable.i_mik)
+        oge("harita", "Harita", R.drawable.i_harita)
+        oge("grup", "Grup", R.drawable.i_grup)
+        oge("rotalar", "Rotalar", R.drawable.i_rota)
+        oge("ayarlar", "Ayarlar", R.drawable.i_daha)
+        kok.addView(menu, FrameLayout.LayoutParams(-1, dp(ALT_MENU), Gravity.BOTTOM))
 
         // Alt panel: son hizli mesajlar ve odadakiler yan yana (yolda buradan takip)
         val panel = LinearLayout(this).apply {
@@ -186,7 +217,7 @@ class HaritaActivity : ComponentActivity() {
         panel.addView(islem)
         panel.addView(mesajListe.gorunum)
         panel.addView(kisiSerit.gorunum)
-        kok.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(92)) })
+        kok.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(ALT_MENU + 84)) })
         setContentView(kok)
 
         harita.getMapAsync { m ->

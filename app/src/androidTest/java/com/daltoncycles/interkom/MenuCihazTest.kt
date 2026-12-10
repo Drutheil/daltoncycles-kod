@@ -81,6 +81,7 @@ class MenuCihazTest {
             val hu = androidx.test.uiautomator.UiDevice.getInstance(ins)
             assertTrue("haritada acil", hu.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.textContains("Acil")), 8000))
             for (t in listOf("Mola", "Mesaj", "Benzin alalım")) assertTrue(t, hu.hasObject(androidx.test.uiautomator.By.textContains(t)))
+            assertTrue("haritada da alt menu", hu.hasObject(androidx.test.uiautomator.By.desc("Grup")) && hu.hasObject(androidx.test.uiautomator.By.desc("Ayarlar")))
             Thread.sleep(2500)
             kabuk("screencap -p /data/local/tmp/37-harita-panel.png")
             hu.pressBack()

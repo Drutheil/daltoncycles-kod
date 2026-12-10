@@ -1375,7 +1375,7 @@ class MainActivity : ComponentActivity() {
             m.addView(hucre, LinearLayout.LayoutParams(0, DOLU, 1f))
         }
         oge("sohbet", "Sohbet", R.drawable.i_mik) { sayfaKapat() }
-        oge("harita", "Harita", R.drawable.i_harita) { sayfaKapat(); startActivity(Intent(this, HaritaActivity::class.java)) }
+        oge("harita", "Harita", R.drawable.i_harita) { sayfaKapat(); startActivity(Intent(this, HaritaActivity::class.java)); overridePendingTransition(0, 0) }
         oge("grup", "Grup", R.drawable.i_grup) { if (acikSayfa == kisiSayfa) sayfaKapat() else sayfaAc(kisiSayfa) }
         oge("rotalar", "Rotalar", R.drawable.i_rota) { sayfaKapat(); rotalariAc() }
         oge("ayarlar", "Ayarlar", R.drawable.i_daha) { if (acikSayfa == ayarSayfa) sayfaKapat() else sayfaAc(ayarSayfa) }
@@ -1906,6 +1906,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
             .setNegativeButton("Vazgeç", null).show()
+    }
+
+    /** Haritadaki alt menuden gelince istenen sekmeyi ac. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        sekmeAc(intent.getStringExtra("sekme"))
+    }
+
+    private fun sekmeAc(s: String?) {
+        when (s) {
+            "sohbet" -> { rotaPencere?.dismiss(); sayfaKapat() }
+            "grup" -> { rotaPencere?.dismiss(); sayfaAc(kisiSayfa) }
+            "ayarlar" -> { rotaPencere?.dismiss(); sayfaAc(ayarSayfa) }
+            "rotalar" -> { sayfaKapat(); rotalariAc() }
+        }
     }
 
     override fun onStart() {
