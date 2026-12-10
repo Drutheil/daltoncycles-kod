@@ -120,7 +120,7 @@ class HaritaResmi(private val ctx: Context) {
             p.style = Paint.Style.FILL
             p.color = Color.parseColor("#0E0F14"); c.drawCircle(q.x, q.y, 15 * o, p)
             p.color = Color.parseColor(renk); c.drawCircle(q.x, q.y, 12.5f * o, p)
-            yaziYaz(c, ad.take(1).uppercase(), q.x, q.y, 13 * o, Color.parseColor("#0E0F14"))
+            yaziYaz(c, (ad.firstOrNull { it.isLetter() } ?: '?').uppercase(), q.x, q.y, 13 * o, Color.parseColor("#0E0F14"))
             // ad etiketi
             val yp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * o; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
             val g = yp.measureText(ad) + 10 * o

@@ -67,7 +67,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
             val s = (40 * yogunluk).toInt()
             val hucre = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             hucre.addView(TextView(ctx).apply {
-                text = k.ad.take(1).uppercase(); gravity = Gravity.CENTER; textSize = 17f
+                text = (k.ad.firstOrNull { it.isLetter() } ?: '?').uppercase(); gravity = Gravity.CENTER; textSize = 17f
                 setTextColor(Color.parseColor("#07080B")); typeface = android.graphics.Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL; setColor(renk)
