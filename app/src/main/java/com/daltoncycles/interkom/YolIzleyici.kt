@@ -111,11 +111,18 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
             sonHava = simdi
             havaYeri = n
             val owm = kayit.getString(OWM_ANAHTAR, null)?.takeIf { it.isNotBlank() }
-            val owmJson = owm?.let { a -> withContext(Dispatchers.IO) { getir(Owm.adres(n, a), 10_000) } }
-            val owmDilim = owmJson?.let { Owm.ayristir(it) }.orEmpty()
+            // Once One Call 3.0; anahtar ona acik degilse (401) 2.5 anlik + tahmin
+            val owmJson = owm?.takeIf { kayit.getString(OWM_MOD, "3") == "3" }?.let { a -> withContext(Dispatchers.IO) { getir(Owm.adres(n, a), 10_000) } }
+            var owmDilim = owmJson?.let { Owm.ayristir(it) }.orEmpty()
+            if (owm != null && owmDilim.isEmpty()) {
+                val anlik = withContext(Dispatchers.IO) { getir(Owm.anlikAdres(n, owm), 10_000) }
+                val tahmin = anlik?.let { withContext(Dispatchers.IO) { getir(Owm.tahminAdres(n, owm), 10_000) } }
+                owmDilim = anlik?.let { Owm.ayristir25(it, tahmin) }.orEmpty()
+                if (owmDilim.isNotEmpty()) kayit.edit().putString(OWM_MOD, "25").apply()
+            }
             val burasi = if (owmDilim.isNotEmpty()) {
                 kaynak.value = "OpenWeatherMap"
-                Owm.resmiUyarilar(owmJson!!) + Hava.uyarilar(owmDilim)
+                (owmJson?.let { Owm.resmiUyarilar(it) }.orEmpty()) + Hava.uyarilar(owmDilim)
             } else {
                 kaynak.value = "Open-Meteo"
                 withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.uyarilar(Hava.ayristir(it)) }.orEmpty()
@@ -188,6 +195,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         const val HIZ_ACIK = "hiz_siniri_acik"
         const val HAVA_ACIK = "hava_acik"
         const val OWM_ANAHTAR = "owm_anahtar"
+        const val OWM_MOD = "owm_mod"
         val kaynak = kotlinx.coroutines.flow.MutableStateFlow("Open-Meteo")
         /** Bulunulan yolun hiz siniri (OSM), bilinmiyorsa null. */
         val hizSiniri = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)

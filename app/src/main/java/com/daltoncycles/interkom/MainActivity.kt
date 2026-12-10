@@ -1734,17 +1734,30 @@ class MainActivity : ComponentActivity() {
                 if (a.isEmpty()) { k.edit().remove(YolIzleyici.OWM_ANAHTAR).apply(); d.text = owmYazi(); uyar("Open-Meteo kullanılacak"); return@setPositiveButton }
                 uyar("Anahtar deneniyor…")
                 lifecycleScope.launch {
+                    val yer = Nokta(41.01, 28.98)
+                    fun dene(adres: String): Pair<Int, String?> = try {
+                        val b = (java.net.URL(adres).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
+                        val kod = b.responseCode
+                        kod to (if (kod == 200) b.inputStream.bufferedReader().readText() else null)
+                    } catch (e: Exception) { -1 to null }
                     val sonuc = withContext(Dispatchers.IO) {
-                        try {
-                            val b = (java.net.URL(Owm.adres(Nokta(41.01, 28.98), a)).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
-                            val kod = b.responseCode
-                            if (kod == 200 && Owm.ayristir(b.inputStream.bufferedReader().readText()).isNotEmpty()) "tamam" else "kod $kod"
-                        } catch (e: Exception) { "bağlantı yok" }
+                        val (k3, g3) = dene(Owm.adres(yer, a))
+                        if (k3 == 200 && g3 != null && Owm.ayristir(g3).isNotEmpty()) "3"
+                        else {
+                            val (k25, g25) = dene(Owm.anlikAdres(yer, a))
+                            if (k25 == 200 && g25 != null && Owm.ayristir25(g25, null).isNotEmpty()) "25"
+                            else if (k25 == -1) "bağlantı yok" else "kod $k25"
+                        }
                     }
-                    if (sonuc == "tamam") {
-                        k.edit().putString(YolIzleyici.OWM_ANAHTAR, a).apply(); d.text = owmYazi()
-                        uyar("Anahtar çalışıyor, hava artık OpenWeatherMap'ten")
-                    } else uyar(if (sonuc == "kod 401") "Anahtar One Call 3.0'a açık değil ya da yanlış (401)" else "Anahtar denenemedi: $sonuc")
+                    when (sonuc) {
+                        "3", "25" -> {
+                            k.edit().putString(YolIzleyici.OWM_ANAHTAR, a).putString(YolIzleyici.OWM_MOD, sonuc).apply(); d.text = owmYazi()
+                            uyar(if (sonuc == "3") "Anahtar çalışıyor: dakikalık yağmur ve resmi uyarılar açık"
+                                else "Anahtar çalışıyor: anlık hava ve 3 saatlik tahmin OpenWeatherMap'ten")
+                        }
+                        "kod 401" -> uyar("Anahtar kabul edilmedi (401). Yeni anahtarsa 1-2 saat içinde etkinleşir, sonra tekrar dene.")
+                        else -> uyar("Anahtar denenemedi: $sonuc")
+                    }
                 }
             }
             .setNegativeButton("Vazgeç", null).show()

@@ -89,6 +89,39 @@ object Owm {
         emptyList()
     }
 
+    // --- 2.5 (One Call olmayan anahtarlar): anlik hava + 3 saatlik tahmin ---
+    private fun ek(n: Nokta, anahtar: String) = "?lat=%.4f&lon=%.4f".format(java.util.Locale.US, n.lat, n.lon) +
+        "&units=metric&lang=tr&appid=" + java.net.URLEncoder.encode(anahtar.trim(), "UTF-8")
+    fun anlikAdres(n: Nokta, anahtar: String) = "https://api.openweathermap.org/data/2.5/weather" + ek(n, anahtar)
+    fun tahminAdres(n: Nokta, anahtar: String) = "https://api.openweathermap.org/data/2.5/forecast" + ek(n, anahtar) + "&cnt=2"
+
+    /** Anlik hava simdiyi, ilk 3 saatlik tahmin onumuzdeki saati verir. */
+    fun ayristir25(anlik: String, tahmin: String?, simdiMs: Long = System.currentTimeMillis()): List<Hava.Dilim> = try {
+        val a = JSONObject(anlik)
+        if (!a.has("main")) emptyList() else {
+            fun dilim(dk: Int, o: JSONObject, yagis: Double): Hava.Dilim {
+                val r = o.optJSONObject("wind")
+                val gust = maxOf(r?.optDouble("gust", 0.0) ?: 0.0, r?.optDouble("speed", 0.0) ?: 0.0) * 3.6
+                return Hava.Dilim(dk, yagis, gust, if (o.has("visibility")) o.optDouble("visibility") else null,
+                    o.optJSONObject("main")?.optDouble("temp", 20.0) ?: 20.0)
+            }
+            // mm/saat -> 15 dakikalik mm
+            val simdiYagis = (a.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0) + (a.optJSONObject("snow")?.optDouble("1h", 0.0) ?: 0.0)
+            val l = mutableListOf(dilim(0, a, simdiYagis / 4.0))
+            val t = tahmin?.let { JSONObject(it).optJSONArray("list") }
+            if (t != null && t.length() > 0) {
+                val o = t.getJSONObject(0)
+                val y3 = (o.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) + (o.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
+                val pop = o.optDouble("pop", 1.0)
+                val dk = maxOf(15, minOf(60, ((o.optLong("dt") * 1000 - simdiMs) / 60_000).toInt()))
+                if (pop >= 0.5) l += dilim(dk, o, y3 / 12.0) else l += dilim(dk, o, 0.0)
+            }
+            l
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     /** Resmi kurum uyarilari (Turkiye'de MGM'nin turuncu/kirmizi uyarilari dahil). */
     fun resmiUyarilar(json: String, simdiMs: Long = System.currentTimeMillis()): List<Hava.Uyari> = try {
         val a = JSONObject(json).optJSONArray("alerts")

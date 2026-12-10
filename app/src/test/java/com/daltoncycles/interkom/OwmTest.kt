@@ -40,3 +40,20 @@ class OwmTest {
         assertTrue(Owm.ayristir("{\"cod\":401}").isEmpty())
     }
 }
+
+class Owm25Test {
+    private val t0 = 1_765_000_000L
+    @Test fun anlikVeTahmin() {
+        val anlik = """{"main":{"temp":2},"visibility":800,"wind":{"speed":5,"gust":16},"rain":{"1h":2.0},"dt":$t0}"""
+        val tahmin = """{"list":[{"dt":${t0 + 3600},"main":{"temp":1},"wind":{"speed":3},"pop":0.9,"rain":{"3h":6.0}}]}"""
+        val d = Owm.ayristir25(anlik, tahmin, t0 * 1000)
+        org.junit.Assert.assertEquals(2, d.size)
+        val u = Hava.uyarilar(d).map { it.tur }
+        org.junit.Assert.assertTrue(u.toString(), u.containsAll(listOf("yagmur", "ruzgar", "sis", "buz")))
+    }
+    @Test fun kuruHava() {
+        val anlik = """{"main":{"temp":15},"visibility":10000,"wind":{"speed":3}}"""
+        org.junit.Assert.assertTrue(Hava.uyarilar(Owm.ayristir25(anlik, null)).isEmpty())
+    }
+    @Test fun hata() { org.junit.Assert.assertTrue(Owm.ayristir25("""{"cod":401}""", null).isEmpty()) }
+}
