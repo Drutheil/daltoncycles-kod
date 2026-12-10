@@ -43,7 +43,7 @@ class KisiSeridi(private val ctx: Context, private val boy: Int = 30) {
                 setTextColor(Color.parseColor("#07080B")); typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL; setColor(renk)
-                    setStroke(((if (k.konusuyor) 3 else 1.5f) * d).toInt(), Color.parseColor(if (k.konusuyor) "#3DDC84" else "#2C3042"))
+                    setStroke(((if (k.konusuyor) 3f else 1.5f) * d).toInt(), Color.parseColor(if (k.konusuyor) "#3DDC84" else "#2C3042"))
                 }
             }, LinearLayout.LayoutParams(s, s))
             hucre.addView(TextView(ctx).apply {
