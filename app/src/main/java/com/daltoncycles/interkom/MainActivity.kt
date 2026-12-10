@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private var anaHarita: AnaHarita? = null
     private var etkin = false
     private var sonHaritaGoster: Boolean? = null
+    private var basladi = false
     private lateinit var kazaBaslik: TextView
     private lateinit var kazaHalka: GeriSayimHalkasi
     private lateinit var kazaIpucu: TextView
@@ -1356,7 +1357,7 @@ class MainActivity : ComponentActivity() {
             anaHarita = try {
                 AnaHarita(this, null).also { h ->
                     ortaAlan.addView(h.kutu, 0, FrameLayout.LayoutParams(DOLU, DOLU).apply { setMargins(0, dp(6), 0, dp(6)) })
-                    h.onStart()
+                    if (basladi) h.onStart()
                     if (etkin) h.onResume()
                 }
             } catch (e: Throwable) {
@@ -1708,9 +1709,9 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("Vazgeç", null).show()
     }
 
-    override fun onStart() { super.onStart(); anaHarita?.onStart() }
+    override fun onStart() { super.onStart(); basladi = true; anaHarita?.onStart() }
     override fun onPause() { etkin = false; anaHarita?.onPause(); super.onPause() }
-    override fun onStop() { anaHarita?.onStop(); super.onStop() }
+    override fun onStop() { basladi = false; anaHarita?.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); anaHarita?.onLowMemory() }
     override fun onDestroy() { anaHarita?.onDestroy(); super.onDestroy() }
 

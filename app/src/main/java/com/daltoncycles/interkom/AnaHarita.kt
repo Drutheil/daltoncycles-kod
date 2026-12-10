@@ -35,7 +35,8 @@ class AnaHarita(private val ctx: Context, kayit: Bundle?) {
 
     init {
         MapLibre.getInstance(ctx)
-        harita = MapView(ctx)
+        // TextureView: yuvarlak kartin icinde ve ustteki perdelerin altinda duzgun cizilir
+        harita = MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true))
         harita.onCreate(kayit)
         kutu.addView(harita, FrameLayout.LayoutParams(-1, -1))
         harita.getMapAsync { h ->
@@ -59,6 +60,7 @@ class AnaHarita(private val ctx: Context, kayit: Bundle?) {
 
     /** Saniyede bir: kisiler, rota, uyarilar ve kamera. */
     fun guncelle() {
+        if (evre < 1) return
         val s = stil ?: return
         val h = m ?: return
         try { cizim.guncelle(s) } catch (e: Exception) { }
@@ -72,11 +74,13 @@ class AnaHarita(private val ctx: Context, kayit: Bundle?) {
         h.easeCamera(CameraUpdateFactory.newCameraPosition(k), 900)
     }
 
-    fun onStart() = harita.onStart()
-    fun onResume() = harita.onResume()
-    fun onPause() = harita.onPause()
-    fun onStop() = harita.onStop()
-    fun onLowMemory() = harita.onLowMemory()
-    fun onDestroy() = harita.onDestroy()
-    fun onSaveInstanceState(b: Bundle) = harita.onSaveInstanceState(b)
+    // Yasam dongusu: 0 olustu, 1 basladi, 2 on planda, -1 bitti. Cift cagrilar yok sayilir.
+    private var evre = 0
+    fun onStart() { if (evre == 0) { harita.onStart(); evre = 1 } }
+    fun onResume() { onStart(); if (evre == 1) { harita.onResume(); evre = 2 } }
+    fun onPause() { if (evre == 2) { harita.onPause(); evre = 1 } }
+    fun onStop() { onPause(); if (evre == 1) { harita.onStop(); evre = 0 } }
+    fun onLowMemory() { if (evre >= 0) harita.onLowMemory() }
+    fun onDestroy() { onStop(); if (evre == 0) { hazir = false; stil = null; m = null; harita.onDestroy(); evre = -1 } }
+    fun onSaveInstanceState(b: Bundle) { if (evre >= 0) harita.onSaveInstanceState(b) }
 }
