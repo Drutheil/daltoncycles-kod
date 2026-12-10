@@ -3,6 +3,11 @@ on:
   push:
     paths-ignore: ['sunucu/vpn/**', 'sunucu/*.cs', 'sunucu/*.csproj', '.github/workflows/sunucu.yml', '.github/workflows/vpn.yml', '.github/workflows/aile.yml', '.github/workflows/asistan.yml', 'sunucu/asistan/asistan-kur.sh', 'video/**', '.github/workflows/seslendirme.yml', 'sunucu/guvenlik/**', '.github/workflows/guvenlik.yml', 'sunucu/tls/**', '.github/workflows/tls.yml']
   workflow_dispatch:
+    inputs:
+      testsiz:
+        description: 'Telefon testini atla (sadece derle ve yayinla)'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -26,10 +31,12 @@ jobs:
       - name: Derle ve birim testi
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - name: Emulator izni
+        if: ${{ inputs.testsiz != true }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Deneme sunucusu
+        if: ${{ inputs.testsiz != true }}
         run: |
           curl -sSL https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz | tar xz livekit-server
           IP=$(hostname -I | awk '{print $1}'); echo "sunucu ip: $IP"
@@ -40,10 +47,12 @@ jobs:
           echo -n test-anahtar > /tmp/groq.txt
           RUST_LOG=error nohup /tmp/av/bin/python sunucu/asistan/asistan.py --anahtar devkey:secret --sunucu ws://127.0.0.1:7880 --groq-dosya /tmp/groq.txt --groq-adres http://127.0.0.1:18099 > asistan.log 2>&1 &
       - name: Aile sayfasi (tarayicida)
+        if: ${{ inputs.testsiz != true }}
         run: |
           pip install -q playwright && python3 -m playwright install --with-deps chromium > /dev/null
           python3 .github/aile_sayfa.py
       - name: Telefonda baglanti testi
+        if: ${{ inputs.testsiz != true }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -65,4 +74,4 @@ jobs:
           PARMAK=$("$IMZACI" verify --print-certs daltoncycles.apk | grep -m1 "SHA-256 digest" | awk '{print $NF}')
           echo "imza: $PARMAK"
           if [ "$PARMAK" != "39c75e4dbd3ab0f748507db2fcb2839e55d1e819a8971ca2d573b66257126abc" ]; then echo "Gercek imza degil, yayin atlandi"; exit 0; fi
-          gh release create "v2.17-${{ github.run_number }}" daltoncycles.apk *.png --title "Daltoncycles ${{ github.run_number }}" --notes "Android kurulum dosyasi"
+          gh release create "v2.17-${{ github.run_number }}" daltoncycles.apk $(ls *.png 2>/dev/null) --title "Daltoncycles ${{ github.run_number }}" --notes "Android kurulum dosyasi"
