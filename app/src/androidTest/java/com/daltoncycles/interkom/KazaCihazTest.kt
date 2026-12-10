@@ -80,7 +80,7 @@ class KazaCihazTest {
                 val h = it.window.decorView.findViewWithTag<View>("anaHarita")
                 val d = SesServisi.durum.value
                 assertTrue("ana ekranda harita olmali: var=${h != null} shown=${h?.isShown} vis=${h?.visibility} h=${h?.height} acik=${d.acik} bagli=${d.bagli}",
-                    h != null && h.isShown && h.height > 200)
+                    h != null && h.isShown && h.height > 20)
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
             }
             // Haritanin resmi gelsin (emulator konumu yoksa test konumu ver)

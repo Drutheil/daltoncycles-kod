@@ -17,6 +17,13 @@ class MenuCihazTest {
     private fun kabuk(k: String) = ins.uiAutomation.executeShellCommand(k).close()
 
     @Test fun altMenu() {
+        // Onceki testten kalan baglanti konumlari surekli ezmesin: once odadan cik
+        val ctx = ins.targetContext
+        if (SesServisi.durum.value.acik) {
+            ctx.startService(android.content.Intent(ctx, SesServisi::class.java).setAction(SesServisi.AYRIL))
+            val son = System.currentTimeMillis() + 15_000
+            while (SesServisi.durum.value.acik && System.currentTimeMillis() < son) Thread.sleep(300)
+        }
         ActivityScenario.launch(MainActivity::class.java).use { e ->
             Thread.sleep(800)
             e.onActivity {
