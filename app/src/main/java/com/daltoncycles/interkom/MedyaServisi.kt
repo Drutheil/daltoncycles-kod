@@ -176,12 +176,21 @@ class MedyaServisi : MediaBrowserServiceCompat() {
             )
             .setState(hal, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
         if (d.acik) {
+            // Muzik ekraninda da: acil yardim (kaza aninda yanlislikla gitmesin diye iki kez basilir) ve mola
+            durumYapici.addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(ACIL, "Acil yardım (iki kez bas)", R.drawable.i_acil).build(),
+            )
+            durumYapici.addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(MOLA, "Mola verelim", R.drawable.i_mola).build(),
+            )
             durumYapici.addCustomAction(
                 PlaybackStateCompat.CustomAction.Builder(AYRIL, "Ayrıl", R.drawable.i_ayril).build(),
             )
         }
         oturum.setPlaybackState(durumYapici.build())
     }
+
+    private var acilIlkBasis = 0L
 
     private val geriCagri = object : MediaSessionCompat.Callback() {
         override fun onPlay() {
@@ -228,7 +237,22 @@ class MedyaServisi : MediaBrowserServiceCompat() {
         }
 
         override fun onCustomAction(action: String?, extras: Bundle?) {
-            if (action == AYRIL && SesServisi.durum.value.acik) komut(SesServisi.AYRIL)
+            if (!SesServisi.durum.value.acik) return
+            when (action) {
+                AYRIL -> komut(SesServisi.AYRIL)
+                MOLA -> komut(SesServisi.MOLA)
+                ACIL -> {
+                    val simdi = System.currentTimeMillis()
+                    if (simdi - acilIlkBasis < 4000) {
+                        acilIlkBasis = 0L
+                        komut(SesServisi.ACIL_YARDIM)
+                    } else {
+                        acilIlkBasis = simdi
+                        SesServisi.mesajEkle(GelenMesaj("Acil", "Göndermek için 4 saniye içinde tekrar bas", simdi))
+                        komut(SesServisi.ACIL_ONAY_SOR)
+                    }
+                }
+            }
         }
     }
 
@@ -272,6 +296,8 @@ class MedyaServisi : MediaBrowserServiceCompat() {
         const val KISI = "kisi:"
         const val HIZLI = "hizli:"
         const val AYRIL = "ayril"
+        const val ACIL = "acil"
+        const val MOLA = "mola"
         const val KENAR = 384
     }
 }

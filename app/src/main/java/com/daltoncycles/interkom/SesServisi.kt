@@ -195,6 +195,7 @@ class SesServisi : Service() {
             ACIL_YARDIM -> yardimIste()
             ROTA_BASLA -> rotaBaslat()
             MOLA -> molaIste()
+            ACIL_ONAY_SOR -> anons("Acil yardım için düğmeye tekrar bas")
             CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
             HIZLI_SEC -> hizliSec()
@@ -1660,6 +1661,7 @@ class SesServisi : Service() {
         const val ROTA_BASLA = "rota_basla"
         const val MOLA = "mola"
         const val GERIDE_MESAFE = "geride_mesafe"
+        const val ACIL_ONAY_SOR = "acil_onay_sor"
         /** Coku arastirmasi icin: mikrofon sonrasi ses isleyicisini (gurultu filtresi) devre disi birak. */
         @Volatile var isleyiciKapali = false
         const val CIKIS = "cikis"
