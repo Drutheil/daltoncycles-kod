@@ -5,82 +5,70 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.FrameLayout
-import org.maplibre.android.MapLibre
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
+import android.widget.ImageView
+import android.widget.TextView
 
 /**
- * Ana ekrandaki surus haritasi: bagliyken yorunge yerine gorunur. Seni ortalar ve gidis yonune
- * cevirir; parmakla kaydirinca 20 sn serbest birakir. Dokununca tam ekran haritayi acar.
+ * Ana ekrandaki surus haritasi: bagliyken yorunge yerine gorunur. Seni ortalayan haritayi
+ * birkac saniyede bir resim olarak ceker (pencerede canli GL yok: kilitlenmez, pil dostu).
+ * Dokununca tam ekran canli haritayi acar.
  */
-class AnaHarita(private val ctx: Context, kayit: Bundle?) {
+class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: Bundle?) {
+    private val yogunluk = ctx.resources.displayMetrics.density
+    private val resim = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    private val bekliyor = TextView(ctx).apply {
+        text = "Harita hazırlanıyor…\nKonumun bekleniyor"
+        setTextColor(Color.parseColor("#8A8F9C")); textSize = 13f; gravity = Gravity.CENTER
+    }
     val kutu = FrameLayout(ctx).apply {
         tag = "anaHarita"
         clipToOutline = true
-        background = GradientDrawable().apply { setColor(Color.parseColor("#111319")); cornerRadius = 22 * ctx.resources.displayMetrics.density }
+        background = GradientDrawable().apply { setColor(Color.parseColor("#111319")); cornerRadius = 22 * yogunluk }
+        addView(bekliyor, FrameLayout.LayoutParams(-1, -1))
+        addView(resim, FrameLayout.LayoutParams(-1, -1))
+        addView(TextView(ctx).apply {
+            text = "⤢ büyüt"; textSize = 11f; setTextColor(Color.WHITE)
+            setPadding((10 * yogunluk).toInt(), (4 * yogunluk).toInt(), (10 * yogunluk).toInt(), (4 * yogunluk).toInt())
+            background = GradientDrawable().apply { setColor(Color.parseColor("#B30E0F14")); cornerRadius = 99f }
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, (10 * yogunluk).toInt(), (10 * yogunluk).toInt(), 0) })
+        setOnClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)) }
     }
-    private val harita: MapView
-    private var m: MapLibreMap? = null
-    private var stil: Style? = null
-    private val cizim = HaritaCizim(ctx)
-    private val yon = YonTakip()
-    private var elle = 0L
+    private val cekici = HaritaResmi(ctx)
+    private var calisiyor = false
+    private var mesgul = false
+    private var sonCekim = 0L
     @Volatile var hazir = false
         private set
 
-    init {
-        MapLibre.getInstance(ctx)
-        // SurfaceView (varsayilan): tam ekran haritada denenmis yol; TextureView emulatorde cizimi kilitliyordu
-        harita = MapView(ctx)
-        harita.onCreate(kayit)
-        kutu.addView(harita, FrameLayout.LayoutParams(-1, -1))
-        harita.getMapAsync { h ->
-            m = h
-            h.uiSettings.isCompassEnabled = false
-            h.uiSettings.isAttributionEnabled = true
-            h.uiSettings.isLogoEnabled = false
-            h.cameraPosition = CameraPosition.Builder().target(LatLng(41.01, 28.98)).zoom(12.0).build()
-            h.addOnCameraMoveStartedListener { neden ->
-                if (neden == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) elle = System.currentTimeMillis()
+    /** Saniyede bir cagrilir; hiza gore 2-4 sn'de bir yeni resim ceker. */
+    fun guncelle() {
+        if (!calisiyor || mesgul || kutu.width < 50 || kutu.height < 50) return
+        val hiz = KonumTakip.hizKmh ?: 0f
+        val simdi = System.currentTimeMillis()
+        if (simdi - sonCekim < if (hiz > 20f) 2000 else 4000) return
+        if (KonumTakip.benim.value == null && !cekici.gerekli()) return
+        sonCekim = simdi
+        mesgul = true
+        val olcek = minOf(1f, 720f / maxOf(kutu.width, kutu.height))
+        val yakin = when { hiz > 90 -> 13.0; hiz > 50 -> 14.0; else -> 15.0 }
+        try {
+            cekici.cek((kutu.width * olcek).toInt(), (kutu.height * olcek).toInt(), yakin) { b ->
+                mesgul = false
+                if (b != null && calisiyor) { resim.setImageBitmap(b); bekliyor.visibility = android.view.View.GONE; hazir = true }
             }
-            h.addOnMapClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)); true }
-            h.setStyle(Style.Builder().fromUri(HaritaActivity.STIL)) { s ->
-                stil = s
-                cizim.kur(s)
-                hazir = true
-                guncelle()
-            }
+        } catch (e: Throwable) {
+            mesgul = false
+            android.util.Log.w("Daltoncycles", "ana harita resmi: $e")
         }
     }
 
-    /** Saniyede bir: kisiler, rota, uyarilar ve kamera. */
-    fun guncelle() {
-        if (evre < 1) return
-        val s = stil ?: return
-        val h = m ?: return
-        try { cizim.guncelle(s) } catch (e: Exception) { }
-        val ben = KonumTakip.benim.value ?: return
-        yon.guncelle(ben)
-        if (System.currentTimeMillis() - elle < 20_000) return
-        val hiz = KonumTakip.hizKmh ?: 0f
-        val yakin = when { hiz > 90 -> 13.0; hiz > 50 -> 14.0; else -> 15.0 }
-        val k = CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(yakin)
-            .bearing(if (hiz >= 10f) yon.yon ?: 0.0 else h.cameraPosition.bearing).tilt(if (hiz >= 10f) 35.0 else 0.0).build()
-        h.easeCamera(CameraUpdateFactory.newCameraPosition(k), 900)
-    }
-
-    // Yasam dongusu: 0 olustu, 1 basladi, 2 on planda, -1 bitti. Cift cagrilar yok sayilir.
-    private var evre = 0
-    fun onStart() { if (evre == 0) { harita.onStart(); evre = 1 } }
-    fun onResume() { onStart(); if (evre == 1) { harita.onResume(); evre = 2 } }
-    fun onPause() { if (evre == 2) { harita.onPause(); evre = 1 } }
-    fun onStop() { onPause(); if (evre == 1) { harita.onStop(); evre = 0 } }
-    fun onLowMemory() { if (evre >= 0) harita.onLowMemory() }
-    fun onDestroy() { onStop(); if (evre == 0) { hazir = false; stil = null; m = null; harita.onDestroy(); evre = -1 } }
-    fun onSaveInstanceState(b: Bundle) { if (evre >= 0) harita.onSaveInstanceState(b) }
+    fun onStart() { calisiyor = true }
+    fun onResume() { calisiyor = true; sonCekim = 0 }
+    fun onPause() {}
+    fun onStop() { calisiyor = false; if (mesgul) { cekici.birak(); mesgul = false } }
+    fun onLowMemory() {}
+    fun onDestroy() { onStop(); cekici.birak() }
+    fun onSaveInstanceState(b: Bundle) {}
 }

@@ -83,6 +83,16 @@ class KazaCihazTest {
                     h != null && h.isShown && h.height > 200)
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
             }
+            // Haritanin resmi gelsin (emulator konumu yoksa test konumu ver)
+            if (KonumTakip.benim.value == null) KonumTakip.benim.value = Nokta(41.0082, 28.9784)
+            bekle("ana harita resmi", 30) {
+                var var_ = false
+                ekran.onActivity { a ->
+                    val k = a.window.decorView.findViewWithTag<android.widget.FrameLayout>("anaHarita")
+                    var_ = k != null && (0 until k.childCount).any { i -> (k.getChildAt(i) as? android.widget.ImageView)?.drawable != null }
+                }
+                var_
+            }
             kabuk("screencap -p /data/local/tmp/31-ana-harita.png")
             // 1) Kaza algilandi -> geri sayim -> İyiyim ile iptal
             ins.runOnMainSync { SesServisi.tetikle!!() }

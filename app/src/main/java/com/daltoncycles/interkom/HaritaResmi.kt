@@ -24,18 +24,22 @@ import org.maplibre.android.snapshotter.MapSnapshotter
 class HaritaResmi(private val ctx: Context) {
     private var cekici: MapSnapshotter? = null
     private var bolgeModu = false
+    private var boyut = 0 to 0
     private val cizim = HaritaCizim(ctx)
 
     /** Gosterilecek bir sey var mi (rota ya da baskalarinin konumu). */
     fun gerekli() = SesServisi.rota.value != null || SesServisi.konumlar.value.isNotEmpty()
 
     /** Ana is parcaciginda cagrilmali. Sonuc ana is parcaciginda gelir. */
-    fun cek(kenar: Int, sonuc: (Bitmap?) -> Unit) {
+    fun cek(kenar: Int, sonuc: (Bitmap?) -> Unit) = cek(kenar, kenar, 13.0, sonuc)
+
+    /** Dikdortgen resim; yakinlik konum varken kullanilir. */
+    fun cek(gen: Int, yuk: Int, yakin: Double, sonuc: (Bitmap?) -> Unit) {
         MapLibre.getInstance(ctx)
         val ben = KonumTakip.benim.value
         val cerceve = cizim.cerceve()
         val kamera: CameraPosition? = when {
-            ben != null -> CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(13.0).build()
+            ben != null -> CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(yakin).build()
             cerceve != null -> null
             else -> {
                 val k = SesServisi.konumlar.value.values.firstOrNull()?.nokta ?: return sonuc(null)
@@ -44,16 +48,16 @@ class HaritaResmi(private val ctx: Context) {
         }
         // Cekici bir kez kurulur (harita stili her seferinde yeniden inmesin), sonra sadece kamera degisir.
         val bolge = kamera == null
-        if (cekici != null && bolgeModu != bolge) birak()
+        if (cekici != null && (bolgeModu != bolge || boyut != gen to yuk)) birak()
         val c = cekici ?: MapSnapshotter(
             ctx,
-            MapSnapshotter.Options(kenar, kenar).withPixelRatio(1f).withLogo(false)
+            MapSnapshotter.Options(gen, yuk).withPixelRatio(1f).withLogo(false)
                 .withStyleBuilder(Style.Builder().fromUri(HaritaActivity.STIL)).apply {
                     if (kamera != null) withCameraPosition(kamera) else withRegion(genislet(cerceve!!))
                 },
-        ).also { cekici = it; bolgeModu = bolge }
+        ).also { cekici = it; bolgeModu = bolge; boyut = gen to yuk }
         if (kamera != null) c.setCameraPosition(kamera) else c.setRegion(genislet(cerceve!!))
-        c.start({ foto -> sonuc(isle(foto, kenar)) }, { hata ->
+        c.start({ foto -> sonuc(isle(foto, gen, yuk)) }, { hata ->
             Log.w("Daltoncycles", "harita resmi alinamadi: $hata")
             sonuc(null)
         })
@@ -70,11 +74,11 @@ class HaritaResmi(private val ctx: Context) {
         return LatLngBounds.from(b.latitudeNorth + dLat, b.longitudeEast + dLon, b.latitudeSouth - dLat, b.longitudeWest - dLon)
     }
 
-    private fun isle(foto: MapSnapshot, kenar: Int): Bitmap {
-        val sonuc = Bitmap.createBitmap(kenar, kenar, Bitmap.Config.RGB_565)
+    private fun isle(foto: MapSnapshot, gen: Int, yuk: Int): Bitmap {
+        val sonuc = Bitmap.createBitmap(gen, yuk, Bitmap.Config.RGB_565)
         val c = Canvas(sonuc)
         c.drawBitmap(foto.bitmap, 0f, 0f, null)
-        val o = kenar / 384f
+        val o = minOf(gen, yuk) / 384f
         fun nokta(n: Nokta): PointF = foto.pixelForLatLng(LatLng(n.lat, n.lon))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = SesServisi.rota.value
