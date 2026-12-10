@@ -44,7 +44,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
 
     /** Saniyede bir cagrilir; hiza gore 2-4 sn'de bir yeni resim ceker. */
     fun guncelle() {
-        if (!calisiyor || mesgul || kutu.width < 50 || kutu.height < 50) return
+        if (!calisiyor || mesgul || kutu.width < 16 || kutu.height < 16) return
         val hiz = KonumTakip.hizKmh ?: 0f
         val simdi = System.currentTimeMillis()
         if (simdi - sonCekim < if (hiz > 20f) 2000 else 4000) return
