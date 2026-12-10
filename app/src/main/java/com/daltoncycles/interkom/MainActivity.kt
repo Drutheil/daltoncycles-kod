@@ -1176,7 +1176,10 @@ class MainActivity : ComponentActivity() {
             if (ad != null) {
                 satir.addView(kucukDugme("Dinle", BEYAZ, YUZEY2) { sesDinle(o) }.apply { tag = "ses-dinle-${o.name}" }, LinearLayout.LayoutParams(SAR, dp(34)))
                 satir.addView(
-                    kucukDugme("Sil", KIRMIZI, KIRMIZI_SOLUK) { Sesler.sil(this, o); sesleriGoster() }.apply { tag = "ses-sil-${o.name}" },
+                    kucukDugme("Sil", KIRMIZI, KIRMIZI_SOLUK) {
+                        Sesler.sil(this, o); sesleriGoster()
+                        startService(Intent(this, SesServisi::class.java).setAction(SesServisi.ODA_SES_SIL).putExtra("olay", o.name))
+                    }.apply { tag = "ses-sil-${o.name}" },
                     LinearLayout.LayoutParams(SAR, dp(34)).apply { marginStart = dp(6) },
                 )
             }
@@ -1221,7 +1224,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
             sesleriGoster()
-            uyar(hata ?: "${o.baslik}: $ad")
+            if (hata == null && SesServisi.durum.value.bagli && SesServisi.durum.value.yonetebilir) {
+                // Yoneticinin sesi odanin sesi olur: herkes duyar
+                startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.ODA_SES_PAYLAS).putExtra("olay", o.name))
+            }
+            uyar(hata ?: if (SesServisi.durum.value.yonetebilir) "${o.baslik}: $ad (odadaki herkes duyacak)" else "${o.baslik}: $ad")
         }
     }
 

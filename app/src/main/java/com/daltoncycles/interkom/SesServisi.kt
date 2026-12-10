@@ -96,6 +96,8 @@ class SesServisi : Service() {
     private var is_: Job? = null
     private var bildirimIsi: Job? = null
     private var oda: Room? = null
+    private var sesIsleyiciOdasi: Room? = null
+    private val sesIstendi = mutableMapOf<String, Long>()
     private var giris: Giris? = null
     private var benimAdim = ""
     private var sunucuAdresi = ""
@@ -136,7 +138,7 @@ class SesServisi : Service() {
 
     private fun cal(olay: Sesler.Olay, metin: String, isim: String? = null) {
         if (durum.value.aramada) return
-        val f = Sesler.dosya(this, olay)
+        val f = Sesler.calinacak(this, olay, odaBilgisi.value.sesler)
         if (f == null) return anons(metin)
         if (calici?.isActive != true) calici = kapsam.launch { for (c in calmaSirasi) oynat(c) }
         calmaSirasi.trySend(Calinacak.Dosya(f.path, olay.name))
@@ -195,6 +197,13 @@ class SesServisi : Service() {
             ACIL_YARDIM -> yardimIste()
             ROTA_BASLA -> rotaBaslat()
             MOLA -> molaIste()
+            ODA_SES_PAYLAS -> intent.getStringExtra("olay")?.let { a ->
+                val o = try { Sesler.Olay.valueOf(a) } catch (e: Exception) { null }
+                if (o != null) kapsam.launch { odaSesleriniEsitle(zorla = o) }
+            }
+            ODA_SES_SIL -> intent.getStringExtra("olay")?.let { a ->
+                try { odaSesiniSil(Sesler.Olay.valueOf(a)) } catch (e: Exception) { }
+            }
             ACIL_ONAY_SOR -> anons("Acil yardım için düğmeye tekrar bas")
             CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
@@ -346,6 +355,24 @@ class SesServisi : Service() {
                     tekOda = it
                 }
                 oda = yeni
+                if (sesIsleyiciOdasi !== yeni) {
+                    sesIsleyiciOdasi = yeni
+                    try {
+                        yeni.registerByteStreamHandler(ODA_SES_KONUSU) { okuyucu, _ ->
+                            kapsam.launch {
+                                try {
+                                    val a = okuyucu.info.attributes
+                                    val o = Sesler.Olay.valueOf(a["olay"].orEmpty())
+                                    val b = okuyucu.readAll().fold(ByteArray(0)) { t, p -> t + p }
+                                    val tamam = Sesler.odaKaydet(this@SesServisi, o, b, a["ozet"].orEmpty())
+                                    Log.i("Daltoncycles", "oda sesi geldi: ${o.name} ${if (tamam) "kaydedildi" else "reddedildi"}")
+                                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                    Log.w("Daltoncycles", "oda sesi alınamadı: $e")
+                                }
+                            }
+                        }
+                    } catch (e: Exception) { Log.w("Daltoncycles", "ses işleyici: $e") }
+                }
                 val bitti = MutableStateFlow(false)
                 var atildi: String? = null
                 val dinleyici = launch {
@@ -400,6 +427,7 @@ class SesServisi : Service() {
                     durum.value = durum.value.copy(bagli = true, mesaj = "Bağlandı")
                     yenile(yeni)
                     val digerleri = yeni.remoteParticipants.size
+                    kapsam.launch { delay(4000); odaSesleriniEsitle() }
                     cal(Sesler.Olay.BAGLANDIN, if (digerleri == 0) "Odaya bağlandın, odada senden başka kimse yok" else "Odaya bağlandın, odada ${digerleri + 1} kişi var")
                     rotaAl(yeni.metadata)
                     if (durum.value.yonetebilir) odaGeriYukle()
@@ -518,7 +546,9 @@ class SesServisi : Service() {
 
     private fun rotaAl(bilgi: String?) {
         val o = OdaBilgisi.coz(bilgi)
+        val sesDegisti = o.sesler != odaBilgisi.value.sesler
         odaBilgisi.value = o
+        if (sesDegisti) kapsam.launch { delay(1500); eksikSesleriIste() }
         val r = o.rota
         rota.value = r
         val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
@@ -606,6 +636,7 @@ class SesServisi : Service() {
         try {
             val j = org.json.JSONObject(String(veri))
             if (konu == ACIL_KONUSU) return acilIsle(kimlik, j)
+            if (konu == HIZLI_KONUSU && j.optString("t") == "ses-iste") return sesIstegi(kimlik, j.optString("o"))
             if (konu == HIZLI_KONUSU) return hizliIsle(ad, j)
             when (j.optString("t")) {
                 "k" -> konumlar.value = konumlar.value + (kimlik to Konum(
@@ -643,6 +674,70 @@ class SesServisi : Service() {
             }
         }
         return true
+    }
+
+    // ---------- Odanin sesleri (yoneticinin ekledigi giris/cikis sesleri herkeste calar) ----------
+
+    /** Yonetici: telefondaki sesleri odaya yayar (odada yoksa ya da zorla). Herkes: eksikleri ister. */
+    private suspend fun odaSesleriniEsitle(zorla: Sesler.Olay? = null) {
+        if (!durum.value.bagli) return
+        if (durum.value.yonetebilir) {
+            for (o in Sesler.Olay.values()) {
+                if (zorla != null && o != zorla) continue
+                val f = Sesler.dosya(this, o) ?: continue
+                val b = withContext(Dispatchers.IO) { f.readBytes() }
+                val h = Sesler.ozet(b)
+                if (zorla == null && odaBilgisi.value.sesler.containsKey(o.name)) continue
+                Sesler.odaKaydet(this, o, b, h)
+                val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler + (o.name to h)) } }
+                if (hata != null) { Log.w("Daltoncycles", "oda sesi yazılamadı: $hata"); continue }
+                sesGonder(o, h, emptyList())
+                Log.i("Daltoncycles", "oda sesi paylaşıldı: ${o.name}")
+            }
+        }
+        eksikSesleriIste()
+    }
+
+    private fun eksikSesleriIste() {
+        val simdi = System.currentTimeMillis()
+        for ((ad, h) in odaBilgisi.value.sesler) {
+            val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { continue }
+            if (Sesler.odaOzet(this, o) == h) continue
+            if (simdi - (sesIstendi["$ad:$h"] ?: 0L) < 60_000) continue
+            sesIstendi["$ad:$h"] = simdi
+            yayinla(org.json.JSONObject().put("t", "ses-iste").put("o", ad).toString())
+        }
+    }
+
+    /** Biri eksik sesi istedi: yonetici (ya da sesi olan yetkili) ona gonderir. */
+    private fun sesIstegi(kimden: String, ad: String) {
+        if (!durum.value.yonetebilir) return
+        val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { return }
+        val h = odaBilgisi.value.sesler[ad] ?: return
+        if (Sesler.odaOzet(this, o) != h) return
+        kapsam.launch { sesGonder(o, h, listOf(kimden)) }
+    }
+
+    private suspend fun sesGonder(o: Sesler.Olay, h: String, kime: List<String>) {
+        val r = oda ?: return
+        try {
+            r.localParticipant.sendFile(
+                Sesler.odaDosya(this, o),
+                io.livekit.android.room.datastream.StreamBytesOptions(
+                    topic = ODA_SES_KONUSU,
+                    attributes = mapOf("olay" to o.name, "ozet" to h),
+                    destinationIdentities = kime.map { Participant.Identity(it) },
+                ),
+            )
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w("Daltoncycles", "oda sesi gönderilemedi: $e")
+        }
+    }
+
+    /** Yonetici sesi sildi: odadan da kalksin, herkes kendi sesine/sozlu anonsa doner. */
+    private fun odaSesiniSil(o: Sesler.Olay) {
+        if (!durum.value.yonetebilir || !odaBilgisi.value.sesler.containsKey(o.name)) return
+        kapsam.launch(Dispatchers.IO) { OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler - o.name) } }
     }
 
     // ---------- Mola ----------
@@ -1646,6 +1741,9 @@ class SesServisi : Service() {
         @Volatile var konumGonderildi = 0L
         const val KONUM_KONUSU = "konum"
         const val HIZLI_KONUSU = "hizli"
+        const val ODA_SES_KONUSU = "oda-ses"
+        const val ODA_SES_PAYLAS = "oda_ses_paylas"
+        const val ODA_SES_SIL = "oda_ses_sil"
         const val YASAKLA = "yasakla"
         const val YASAKLI = "yasakli_kimlik"
         const val SON_YASAK = "son_yasak"
