@@ -129,6 +129,10 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
             harita = harita,
             acil = SesServisi.acil.value,
             yardim = { yardimSor() },
+            mola = {
+                ContextCompat.startForegroundService(carContext, Intent(carContext, SesServisi::class.java).setAction(SesServisi.MOLA))
+                CarToast.makeText(carContext, "Mola isteği gönderildi", CarToast.LENGTH_SHORT).show()
+            },
         )
     }
 
@@ -149,6 +153,7 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
             baglan: () -> Unit, ayril: () -> Unit, mikrofon: () -> Unit, harita: AracHaritasi?,
             acil: Map<String, AcilDurum> = emptyMap(),
             yardim: () -> Unit = {},
+            mola: () -> Unit = {},
         ): Template {
             val ust = ActionStrip.Builder()
             if (d.acik) {
@@ -158,6 +163,7 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
                         .setOnClickListener { mikrofon() }.build(),
                 )
                 ust.addAction(Action.Builder().setIcon(ikon(ctx, R.drawable.i_acil, CarColor.RED)).setOnClickListener { yardim() }.build())
+                ust.addAction(Action.Builder().setIcon(ikon(ctx, R.drawable.i_mola, CarColor.YELLOW)).setOnClickListener { mola() }.build())
                 ust.addAction(Action.Builder().setTitle("Çıkış").setOnClickListener { ayril() }.build())
             } else {
                 ust.addAction(Action.Builder().setTitle("Bağlan").setOnClickListener { baglan() }.build())

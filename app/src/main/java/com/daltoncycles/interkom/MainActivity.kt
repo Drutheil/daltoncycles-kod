@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var kazaYazi: TextView
     private lateinit var acilSerit: TextView
     private lateinit var rotaBaslaDugme: TextView
+    private lateinit var molaDugme: TextView
     private lateinit var mesajSerit: TextView
     private lateinit var baslaPerde: LinearLayout
     private lateinit var fisiltiSerit: TextView
@@ -317,6 +318,15 @@ class MainActivity : ComponentActivity() {
         }
         val dugmeSatiri = LinearLayout(this).apply { gravity = Gravity.CENTER }
         dugmeSatiri.addView(hizliDugme, LinearLayout.LayoutParams(SAR, SAR))
+        molaDugme = yazi("☕  Mola", 14f, BEYAZ, kalin = true).apply {
+            tag = "molaDugme"
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = basilir(kutu(YUZEY, 99))
+            visibility = View.GONE
+            setOnClickListener { startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.MOLA)) }
+        }
+        dugmeSatiri.addView(molaDugme, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(10) })
         aileDugme = yazi("👪  Aile linki", 14f, BEYAZ, kalin = true).apply {
             tag = "aileDugme"
             gravity = Gravity.CENTER
@@ -1466,6 +1476,7 @@ class MainActivity : ComponentActivity() {
         yorunge.kisiler = d.kisiler
         yorunge.bagli = d.bagli
         hizliDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
+        molaDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
@@ -1493,6 +1504,10 @@ class MainActivity : ComponentActivity() {
         if (haritaGoster != sonHaritaGoster) { sonHaritaGoster = haritaGoster; android.util.Log.i("Daltoncycles", "ana harita: ${if (haritaGoster) "açık" else "kapalı"} (acik=${d.acik}, hosgeldin=$hosgeldin)") }
         val haritada = haritaGoster && anaHarita != null
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
+        // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
+        anaHarita?.kisileriGoster(if (d.bagli) d.kisiler else emptyList())
+        buyukAd.textSize = if (haritada) 20f else 30f
+        hat.visibility = if (haritada) View.GONE else View.VISIBLE
 
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
         buyukAd.text = when {

@@ -83,7 +83,8 @@ class KazaCihazTest {
                     h != null && h.isShown && h.height > 20)
                 assertEquals(View.INVISIBLE, it.window.decorView.findViewWithTag<View>("yorunge").visibility)
                 // Harita varken acil yardim, cikis ve hizli mesaj dugmeleri yerinde ve gorunur kalir
-                for (t in listOf("acilYardim", "cikis", "hizliAc")) {
+                assertTrue("kisiler haritada yan yana", it.window.decorView.findViewWithTag<View>("kisiSerit").isShown)
+                for (t in listOf("acilYardim", "cikis", "hizliAc", "molaDugme")) {
                     val v = it.window.decorView.findViewWithTag<View>(t)
                     assertTrue("$t gorunmeli", v != null && v.isShown && v.height > 0)
                 }

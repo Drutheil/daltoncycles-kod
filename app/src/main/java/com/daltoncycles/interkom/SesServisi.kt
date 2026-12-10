@@ -194,6 +194,7 @@ class SesServisi : Service() {
             KAZA_PROVA -> kazaBasla("prova", prova = true)
             ACIL_YARDIM -> yardimIste()
             ROTA_BASLA -> rotaBaslat()
+            MOLA -> molaIste()
             CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
             HIZLI_SEC -> hizliSec()
@@ -643,6 +644,54 @@ class SesServisi : Service() {
         return true
     }
 
+    // ---------- Mola ----------
+    private var molaIsi: Job? = null
+
+    /** "Mola verelim": herkese gider; her telefon 30 sn durunca "mola verildi" der. */
+    private fun molaIste() {
+        if (!yayinla(org.json.JSONObject().put("t", "mola").toString())) return anons("Sohbete bağlı değilsin")
+        Log.i("Daltoncycles", "mola istendi")
+        gelenMesaj.value = GelenMesaj("Sen", "Mola verelim ☕", System.currentTimeMillis())
+        anons("Mola isteği gönderildi")
+        molaTakibi()
+    }
+
+    private fun molaTakibi() {
+        molaIsi?.cancel()
+        val t = MolaTakip(System.currentTimeMillis())
+        molaDurumu.value = "istendi"
+        molaIsi = kapsam.launch {
+            var konum = false
+            try {
+                if (KonumTakip.izinVar(this@SesServisi)) konum = KonumTakip.baslat(applicationContext)
+                while (true) {
+                    kotlinx.coroutines.delay(1000)
+                    val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 8000 }
+                        ?: if (KonumTakip.benim.value != null) 0f else null
+                    when (t.guncelle(hiz, System.currentTimeMillis())) {
+                        MolaTakip.Olay.VERILDI -> {
+                            molaDurumu.value = "molada"
+                            Log.i("Daltoncycles", "mola verildi")
+                            anons("Mola verildi. İyi dinlenmeler")
+                            gelenMesaj.value = GelenMesaj("Mola", "Mola verildi ☕", System.currentTimeMillis())
+                        }
+                        MolaTakip.Olay.BITTI -> {
+                            val s = t.sureMetni(System.currentTimeMillis())
+                            Log.i("Daltoncycles", "mola bitti: $s")
+                            anons("Mola bitti, $s sürdü. Kazasız sürüşler")
+                            molaDurumu.value = null
+                            break
+                        }
+                        MolaTakip.Olay.DUSTU -> { molaDurumu.value = null; break }
+                        null -> {}
+                    }
+                }
+            } finally {
+                if (konum) KonumTakip.birak()
+            }
+        }
+    }
+
     /** Lider "Rotaya başla"ya bastı: herkese "Kazasız sürüşler" gider. */
     private fun rotaBaslat() {
         val r = rota.value ?: return anons("Önce bir rota gönder")
@@ -711,6 +760,13 @@ class SesServisi : Service() {
                 fisildayan.value = null
             }
             "yetisti" -> if (benLider()) anons("$ad gruba yetişti")
+            "mola" -> {
+                gelenMesaj.value = GelenMesaj(ad, "Mola verelim ☕", System.currentTimeMillis())
+                titret()
+                anons("$ad mola vermek istiyor")
+                saatBildirim(ad, "Mola verelim")
+                molaTakibi()
+            }
             "basla" -> baslaGoster(j.optString("r").ifEmpty { rota.value?.ad ?: "Rota" }, j.optLong("z", rota.value?.zaman ?: 0L), ad)
         }
     }
@@ -1560,6 +1616,8 @@ class SesServisi : Service() {
         val baslaMesaji = MutableStateFlow<BaslaMesaji?>(null)
         /** Son gelen hizli mesaj: ekranlarda ust seritte gosterilir. */
         val gelenMesaj = MutableStateFlow<GelenMesaj?>(null)
+        /** null, "istendi" ya da "molada". */
+        val molaDurumu = MutableStateFlow<String?>(null)
         /** Odadaki diger kisilerin son konumlari (kimlik -> konum). */
         val konumlar = MutableStateFlow<Map<String, Konum>>(emptyMap())
         val konumPaylasiliyor = MutableStateFlow(false)
@@ -1579,6 +1637,7 @@ class SesServisi : Service() {
         const val KAZA_PROVA = "kaza_prova"
         const val ACIL_YARDIM = "acil_yardim"
         const val ROTA_BASLA = "rota_basla"
+        const val MOLA = "mola"
         /** Coku arastirmasi icin: mikrofon sonrasi ses isleyicisini (gurultu filtresi) devre disi birak. */
         @Volatile var isleyiciKapali = false
         const val CIKIS = "cikis"

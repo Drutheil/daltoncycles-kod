@@ -55,8 +55,8 @@ class AracHaritaTest {
         // Bagliyken ust seritte mikrofon, acil ve cikis var
         for (api in 1..7) {
             val tb = AracEkrani.sablon(ctx, Durum(acik = true, bagli = true), "a" to "b", api, {}, {}, {}, null) as NavigationTemplate
-            assertEquals(3, tb.actionStrip!!.actions.size)
-            assertEquals("Çıkış", tb.actionStrip!!.actions[2].title.toString())
+            assertEquals(4, tb.actionStrip!!.actions.size)
+            assertEquals("Çıkış", tb.actionStrip!!.actions[3].title.toString())
         }
         val ty = AracEkrani.sablon(ctx, Durum(), "a" to "b", 5, {}, {}, {}, null, mapOf("u-c" to AcilDurum("Can", null, 0L, yardim = true))) as NavigationTemplate
         assertTrue((ty.navigationInfo as MessageInfo).title.toString().contains("Can acil yardım istiyor"))
