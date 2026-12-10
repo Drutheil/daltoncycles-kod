@@ -11,7 +11,9 @@ if [ -n "$P" ]; then
   grep -A50 -E '^"main"' /tmp/yigin.txt | head -60
   grep -A30 -E '^"Instr' /tmp/yigin.txt | head -35
   echo "--- RenderThread ve GL"
-  grep -A25 -E '^"(RenderThread|GLThread|TextureViewRend|MapLibre)' /tmp/yigin.txt | grep -v "libart.so" | head -90
+  grep -A14 -E '^"RenderThread' /tmp/yigin.txt | head -16
+  echo "--- Calisan/kilitli is parcaciklari"
+  awk '/^"/{h=$0} /state=R|Blocked|waiting to lock/{print h; print $0}' /tmp/yigin.txt | head -40
   wc -l /tmp/yigin.txt
 fi
 echo "=== CALISAN TEST"

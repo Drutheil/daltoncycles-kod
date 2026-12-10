@@ -35,8 +35,8 @@ class AnaHarita(private val ctx: Context, kayit: Bundle?) {
 
     init {
         MapLibre.getInstance(ctx)
-        // TextureView: yuvarlak kartin icinde ve ustteki perdelerin altinda duzgun cizilir
-        harita = MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true))
+        // SurfaceView (varsayilan): tam ekran haritada denenmis yol; TextureView emulatorde cizimi kilitliyordu
+        harita = MapView(ctx)
         harita.onCreate(kayit)
         kutu.addView(harita, FrameLayout.LayoutParams(-1, -1))
         harita.getMapAsync { h ->
