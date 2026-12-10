@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
     private var etkin = false
     private var sonHaritaGoster: Boolean? = null
     private var basladi = false
+    private var rotaPencere: android.app.AlertDialog? = null
+    private var konumBende = false
     private lateinit var kazaBaslik: TextView
     private lateinit var kazaHalka: GeriSayimHalkasi
     private lateinit var kazaIpucu: TextView
@@ -1250,7 +1252,12 @@ class MainActivity : ComponentActivity() {
                 gravity = Gravity.CENTER
                 contentDescription = etiket
                 background = basilir(kutu(Color.TRANSPARENT, 16))
-                setOnClickListener { tikla() }
+                setOnClickListener {
+                    // Rotalar acikken baska sekmeye basilirsa (ya da tekrar Rotalar'a) pencere kapanir
+                    val rotaAcikti = rotaPencere != null
+                    rotaPencere?.dismiss(); rotaPencere = null
+                    if (ad == "rotalar" && rotaAcikti) menuGuncelle() else tikla()
+                }
             }
             val ik = ImageView(this).apply { setImageResource(ikon); imageTintList = ColorStateList.valueOf(SOLUK) }
             val hap = FrameLayout(this).apply { addView(ik, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)) }
@@ -1263,18 +1270,45 @@ class MainActivity : ComponentActivity() {
         oge("sohbet", "Sohbet", R.drawable.i_mik) { sayfaKapat() }
         oge("harita", "Harita", R.drawable.i_harita) { sayfaKapat(); startActivity(Intent(this, HaritaActivity::class.java)) }
         oge("grup", "Grup", R.drawable.i_grup) { if (acikSayfa == kisiSayfa) sayfaKapat() else sayfaAc(kisiSayfa) }
-        oge("rotalar", "Rotalar", R.drawable.i_rota) { sayfaKapat(); RotaIsleri.listeGoster(this, lifecycleScope) }
+        oge("rotalar", "Rotalar", R.drawable.i_rota) { sayfaKapat(); rotalariAc() }
         oge("ayarlar", "Ayarlar", R.drawable.i_daha) { if (acikSayfa == ayarSayfa) sayfaKapat() else sayfaAc(ayarSayfa) }
         menuGuncelle()
         return m
     }
 
+    /** Rotalar penceresi alt menunun ustunde acilir; menu gorunur ve dokunulabilir kalir. */
+    private fun rotalariAc() {
+        rotaPencere?.dismiss()
+        val p = RotaIsleri.listeGoster(this, lifecycleScope)
+        rotaPencere = p
+        p.setOnDismissListener { if (rotaPencere === p) { rotaPencere = null; menuGuncelle() } }
+        p.window?.let { w ->
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            val menu = window.decorView.findViewWithTag<View>("altMenu")
+            val menuBoy = (menu?.height ?: 0).takeIf { it > 0 } ?: dp(ALT_MENU)
+            val alt = window.decorView.height - (menu?.let { val r = IntArray(2); it.getLocationOnScreen(r); r[1] } ?: (window.decorView.height - menuBoy))
+            w.attributes = w.attributes.apply {
+                gravity = Gravity.BOTTOM
+                y = alt + dp(6)
+                width = WindowManager.LayoutParams.MATCH_PARENT
+            }
+            w.setLayout(window.decorView.width - dp(16), WindowManager.LayoutParams.WRAP_CONTENT)
+            val ust = window.decorView.height - alt - dp(80)
+            w.decorView.post { if (w.decorView.height > ust) w.setLayout(window.decorView.width - dp(16), ust) }
+        }
+        menuGuncelle()
+    }
+
     private fun menuGuncelle() {
-        val aktif = when (acikSayfa) {
+        val aktif = when {
+            rotaPencere != null -> "rotalar"
+            else -> when (acikSayfa) {
             null -> "sohbet"
             kisiSayfa -> "grup"
             ayarSayfa -> "ayarlar"
             else -> ""
+            }
         }
         for ((ad, ik, y) in menuOgeleri) {
             val on = ad == aktif
@@ -1354,7 +1388,7 @@ class MainActivity : ComponentActivity() {
         val hosgeldin = g == null && !d.acik
         karsilama.visibility = if (hosgeldin) View.VISIBLE else View.GONE
         // Bagliyken ortada surus haritasi (ayarlardan kapatilabilir)
-        val haritaGoster = d.acik && !hosgeldin && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
+        val haritaGoster = !hosgeldin && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
         if (haritaGoster && anaHarita == null) {
             anaHarita = try {
                 AnaHarita(this, null).also { h ->
@@ -1716,9 +1750,18 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("Vazgeç", null).show()
     }
 
-    override fun onStart() { super.onStart(); basladi = true; if (acikSayfa == null) anaHarita?.onStart() }
+    override fun onStart() {
+        super.onStart(); basladi = true
+        if (acikSayfa == null) anaHarita?.onStart()
+        // Bagli olmasan da ana ekran haritasi icin konum (ekran kapaninca birakilir)
+        if (!konumBende) konumBende = KonumTakip.baslat(this)
+    }
     override fun onPause() { etkin = false; anaHarita?.onPause(); super.onPause() }
-    override fun onStop() { basladi = false; anaHarita?.onStop(); super.onStop() }
+    override fun onStop() {
+        basladi = false; anaHarita?.onStop()
+        if (konumBende) { KonumTakip.birak(); konumBende = false }
+        super.onStop()
+    }
     override fun onLowMemory() { super.onLowMemory(); anaHarita?.onLowMemory() }
     override fun onDestroy() { anaHarita?.onDestroy(); super.onDestroy() }
 

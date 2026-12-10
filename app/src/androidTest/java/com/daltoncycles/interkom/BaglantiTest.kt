@@ -69,6 +69,13 @@ class BaglantiTest {
             bas("mikrofon")
             bas("baglan")
             bekle("ilk ayrilma") { !it.acik }
+            // Bagli degilken de ana ekranda harita durur
+            Thread.sleep(1500)
+            ekran.onActivity {
+                val h = it.window.decorView.findViewWithTag<View>("anaHarita")
+                assertTrue("bagli degilken de harita olmali", h != null && h.isShown)
+            }
+            cek("33-ana-harita-bagli-degil")
             ekran.onActivity { it.window.decorView.findViewWithTag<View>("ayarlar").performClick() }
             cek("4-ayarlar")
             ekran.onActivity { it.window.decorView.findViewWithTag<View>("ayarlar").performClick() }

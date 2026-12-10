@@ -125,7 +125,7 @@ object RotaIsleri {
     private val BEYAZ = Color.parseColor("#F5F5F7")
     private val SOLUK = Color.parseColor("#8A8FA3")
 
-    fun listeGoster(a: Activity, kapsam: CoroutineScope) {
+    fun listeGoster(a: Activity, kapsam: CoroutineScope): AlertDialog {
         fun dp(n: Int) = (n * a.resources.displayMetrics.density).toInt()
         val yonetebilir = SesServisi.durum.value.yonetebilir && SesServisi.durum.value.bagli
         val kok = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
@@ -211,5 +211,6 @@ object RotaIsleri {
             .apply { if (yonetebilir && SesServisi.rota.value != null) setNeutralButton("Rotayı bitir") { _, _ -> bitirSor(a, kapsam) } }
             .create()
         pencere.show()
+        return pencere
     }
 }

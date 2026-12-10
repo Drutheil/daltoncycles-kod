@@ -47,6 +47,27 @@ class MenuCihazTest {
             Thread.sleep(500)
             e.onActivity { assertTrue("ayarlar kapanmali", !it.window.decorView.findViewWithTag<View>("kazaAcik").isShown) }
 
+            // Rotalar: pencere alt menunun USTUNDE acilir, menu gorunur ve dokunulabilir kalir
+            val ui = androidx.test.uiautomator.UiDevice.getInstance(ins)
+            var menuUst = 0
+            e.onActivity {
+                val m = it.window.decorView.findViewWithTag<View>("altMenu")
+                val r = IntArray(2); m.getLocationOnScreen(r); menuUst = r[1]
+                it.window.decorView.findViewWithTag<View>("menu-rotalar").performClick()
+            }
+            Thread.sleep(1200)
+            val baslik = ui.findObject(androidx.test.uiautomator.By.text("Rotalarım"))
+            assertTrue("rotalar penceresi acilmali", baslik != null)
+            val kapat = ui.findObject(androidx.test.uiautomator.By.text("Kapat"))
+            assertTrue("pencere menunun ustunde bitmeli: kapat=${kapat?.visibleBounds} menu=$menuUst", kapat != null && kapat.visibleBounds.bottom <= menuUst + 2)
+            kabuk("screencap -p /data/local/tmp/32-rotalar-menu.png")
+            // Menuden Sohbet'e dokun (gercek dokunus): pencere kapanmali
+            val sohbet = ui.findObject(androidx.test.uiautomator.By.desc("Sohbet"))
+            assertTrue("menu dokunulabilir olmali", sohbet != null)
+            sohbet.click()
+            Thread.sleep(800)
+            assertTrue("sohbete basinca rotalar kapanmali", ui.findObject(androidx.test.uiautomator.By.text("Rotalarım")) == null)
+
             // Grup radari: kim onde, kim geride
             val eskiBen = KonumTakip.benim.value
             val simdi = System.currentTimeMillis()
