@@ -99,6 +99,9 @@ class AracHaritaTest {
             Thread.sleep(500)
         }
         ins.runOnMainSync { harita.kapat() }
+        // Harita GL is parcacigi yuzeyi birakana kadar bekle; yuzey erken kapanirsa emulatorde
+        // tum GL (ekran cizimi dahil) dakikalarca takiliyordu.
+        Thread.sleep(3000)
         okuyucu.close()
         val b = bmp
         assertTrue("arac yuzeyine hic kare gelmedi", b != null)
