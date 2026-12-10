@@ -12,11 +12,14 @@ data class OdaBilgisi(
     val yasak: Map<String, String> = emptyMap(),
     /** Yasak listesi bu bilgide var mi (yonetici yonetiyor mu). Bossa yasakli telefon kendi kaydina guvenir. */
     val yasakVar: Boolean = false,
+    /** Liderin belirledigi geride kalma mesafesi (metre, 100-1000). */
+    val geride: Int = 500,
 ) {
     fun yaz(): String = JSONObject()
         .put("v", 2)
         .put("rota", rota?.let { JSONObject(Rota.jsonla(it)) } ?: JSONObject.NULL)
         .put("yasak", JSONObject().apply { yasak.forEach { (k, a) -> put(k, a) } })
+        .put("geride", geride)
         .toString()
 
     companion object {
@@ -32,6 +35,7 @@ data class OdaBilgisi(
                             rota = j.optJSONObject("rota")?.let { Rota.jsondan(it.toString()) },
                             yasak = y?.keys()?.asSequence()?.associateWith { y.optString(it) }.orEmpty(),
                             yasakVar = y != null,
+                            geride = j.optInt("geride", 500).coerceIn(100, 1000),
                         )
                     }
                     else -> OdaBilgisi()

@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var rozet: TextView
     private lateinit var davetUst: View
     private lateinit var yoneticiEtiket: View
+    private lateinit var gerideKutu: LinearLayout
+    private lateinit var gerideCubuk: android.widget.SeekBar
     private lateinit var guncelleme: TextView
     private lateinit var yorunge: Yorunge
     private lateinit var karsilama: LinearLayout
@@ -508,7 +510,7 @@ class MainActivity : ComponentActivity() {
                         kotlinx.coroutines.delay(1000)
                     }
                 }
-                launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it) } }
+                launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it); if (!gerideCubuk.isPressed) gerideCubuk.progress = (it.geride - 100) / 50 } }
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
                 launch { SesServisi.gelenMesaj.collect { m -> mesajGoster(m) } }
                 launch { SesServisi.baslaMesaji.collect { b -> baslaGoster(b) } }
@@ -634,24 +636,32 @@ class MainActivity : ComponentActivity() {
 
         // Yol uyarilari
         addView(etiket("YOL UYARILARI"), olcu(DOLU, SAR, ust = 22))
+        // Geride kalma mesafesi: sadece lider (yonetici/yetkili) belirler, oda bilgisiyle herkese gider
+        gerideKutu = dikey().apply { tag = "gerideKutu"; visibility = View.GONE }
         val gerideBaslik = yazi("", 15f, BEYAZ)
-        fun gerideYaz(m: Int) { gerideBaslik.text = "Geride kalma uyarısı: $m m" }
-        val gerideM = k.getInt(SesServisi.GERIDE_MESAFE, 500).coerceIn(100, 1000)
-        gerideYaz(gerideM)
-        addView(gerideBaslik, olcu(DOLU, SAR, ust = 8))
-        addView(yazi("Liderden bu kadar uzaklaşınca sana ve lidere haber verilir (100–1000 m).", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
-        addView(android.widget.SeekBar(context).apply {
+        fun gerideYaz(m: Int) { gerideBaslik.text = "Geride kalma uyarısı: $m m (herkes için)" }
+        gerideYaz(SesServisi.odaBilgisi.value.geride)
+        gerideKutu.addView(gerideBaslik, olcu(DOLU, SAR, ust = 8))
+        gerideKutu.addView(yazi("Biri liderden bu kadar uzaklaşınca ona ve lidere haber verilir (100–1000 m). Bunu sadece lider belirler.", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
+        gerideCubuk = android.widget.SeekBar(context).apply {
             tag = "gerideMesafe"
             max = 18 // 100..1000, 50 m adim
-            progress = (gerideM - 100) / 50
+            progress = (SesServisi.odaBilgisi.value.geride - 100) / 50
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: android.widget.SeekBar, p: Int, kullanici: Boolean) { gerideYaz(100 + p * 50) }
                 override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
                 override fun onStopTrackingTouch(s: android.widget.SeekBar) {
-                    k.edit().putInt(SesServisi.GERIDE_MESAFE, 100 + s.progress * 50).apply()
+                    val m = 100 + s.progress * 50
+                    lifecycleScope.launch {
+                        val h = withContext(Dispatchers.IO) { OdaYazici.yaz(this@MainActivity) { it.copy(geride = m) } }
+                        uyar(if (h == null) "Geride kalma mesafesi herkes için $m m" else "Olmadı: $h")
+                        if (h != null) { s.progress = (SesServisi.odaBilgisi.value.geride - 100) / 50 }
+                    }
                 }
             })
-        }, olcu(DOLU, SAR, ust = 6))
+        }
+        gerideKutu.addView(gerideCubuk, olcu(DOLU, SAR, ust = 6))
+        addView(gerideKutu)
         addView(anahtarSatiri("Radar uyarısı", "EGM'nin yayımladığı EDS ve radar noktalarına 600 m kala kaskta söyler (gezici radarlar listede yok)",
             "radarAcik", k.getBoolean(YolIzleyici.RADAR_ACIK, true)) { a -> k.edit().putBoolean(YolIzleyici.RADAR_ACIK, a).apply() }, olcu(DOLU, SAR, ust = 8))
         addView(anahtarSatiri("İstanbul trafik duyuruları", "İBB'nin kaza, yol çalışması ve kapalı şerit duyurularını 3 km kala söyler",
@@ -1512,6 +1522,7 @@ class MainActivity : ComponentActivity() {
         yorunge.bagli = d.bagli
         hizliDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         molaDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
+        gerideKutu.visibility = if (d.bagli && d.yonetebilir) View.VISIBLE else View.GONE
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik

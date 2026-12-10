@@ -722,8 +722,8 @@ class SesServisi : Service() {
 
     private fun gerideBak(o: Room, n: Nokta, gk: GerideKontrol) {
         if (benLider()) return
-        // Ayardaki mesafe aninda gecerli
-        val e = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getInt(GERIDE_MESAFE, 500).coerceIn(100, 1000).toDouble()
+        // Liderin belirledigi mesafe (oda bilgisinde herkese gelir), aninda gecerli
+        val e = odaBilgisi.value.geride.coerceIn(100, 1000).toDouble()
         gk.esik = e; gk.geriDonus = e * 0.5
         val r = rota.value
         val lider = durum.value.kisiler.firstOrNull { !it.ben && if (r != null) it.ad == r.liderAd else it.yonetici } ?: return
@@ -1348,7 +1348,7 @@ class SesServisi : Service() {
         var basladi = false
         var sonGonderim = 0L
         var sonGeride = 0L
-        val gerideEsik = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getInt(GERIDE_MESAFE, 500).coerceIn(100, 1000).toDouble()
+        val gerideEsik = odaBilgisi.value.geride.coerceIn(100, 1000).toDouble()
         val gk = GerideKontrol(esik = gerideEsik, geriDonus = gerideEsik * 0.5, sureMs = gerideSureMs)
         try {
             // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
