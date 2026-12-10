@@ -57,3 +57,10 @@ class Owm25Test {
     }
     @Test fun hata() { org.junit.Assert.assertTrue(Owm.ayristir25("""{"cod":401}""", null).isEmpty()) }
 }
+
+class HavaOzetTest {
+    @Test fun ozet() {
+        org.junit.Assert.assertEquals("🌤 14° · rüzgâr 22 km/s", Hava.ozet(Hava.Dilim(0, 0.0, 22.2, 10000.0, 14.2)))
+        org.junit.Assert.assertEquals("🌧 9° · rüzgâr 10 km/s · yağış", Hava.ozet(Hava.Dilim(0, 0.5, 10.0, null, 9.0)))
+    }
+}

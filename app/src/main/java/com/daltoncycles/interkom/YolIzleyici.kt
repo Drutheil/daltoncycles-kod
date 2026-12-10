@@ -120,13 +120,11 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
                 owmDilim = anlik?.let { Owm.ayristir25(it, tahmin) }.orEmpty()
                 if (owmDilim.isNotEmpty()) kayit.edit().putString(OWM_MOD, "25").apply()
             }
-            val burasi = if (owmDilim.isNotEmpty()) {
-                kaynak.value = "OpenWeatherMap"
-                (owmJson?.let { Owm.resmiUyarilar(it) }.orEmpty()) + Hava.uyarilar(owmDilim)
-            } else {
-                kaynak.value = "Open-Meteo"
-                withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.uyarilar(Hava.ayristir(it)) }.orEmpty()
-            }
+            val dilimler = if (owmDilim.isNotEmpty()) owmDilim
+                else withContext(Dispatchers.IO) { getir(Hava.adres(n), 10_000) }?.let { Hava.ayristir(it) }.orEmpty()
+            kaynak.value = if (owmDilim.isNotEmpty()) "OpenWeatherMap" else "Open-Meteo"
+            dilimler.firstOrNull()?.let { havaSimdi.value = Hava.ozet(it) }
+            val burasi = (owmJson?.let { Owm.resmiUyarilar(it) }.orEmpty()) + Hava.uyarilar(dilimler)
             val ileri = ileriNokta(n, 20_000.0)
             val oralar = if (ileri != null) withContext(Dispatchers.IO) { getir(Hava.adres(ileri), 10_000) }
                 ?.let { Hava.uyarilar(Hava.ayristir(it), " ileride") }.orEmpty() else emptyList()
@@ -201,6 +199,8 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         val hizSiniri = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
         /** "18 dk sonra yağmur · Rüzgar 55 km/s" ya da null. */
         val hava = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        /** Simdiki hava, kisa: "☁ 14° · rüzgâr 22 km/s" (uyari olmasa da gosterilir). */
+        val havaSimdi = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
         private const val RADAR_ZAMAN = "radar_zaman"
         private const val RADAR_DOSYA = "radar.json"
         private const val CEKMEYEN = "cekmeyen_yerler"

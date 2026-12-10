@@ -33,6 +33,18 @@ object Hava {
         emptyList()
     }
 
+    /** Ana ekran icin kisa ozet. */
+    fun ozet(d: Dilim): String {
+        val ik = when {
+            d.yagis >= 0.3 && d.sicaklik <= 1 -> "🌨"
+            d.yagis >= 0.3 -> "🌧"
+            (d.gorus ?: 10_000.0) < 1000 -> "🌫"
+            else -> "🌤"
+        }
+        val r = d.ruzgar.roundToInt()
+        return "$ik ${d.sicaklik.roundToInt()}° · rüzgâr $r km/s" + if (d.yagis >= 0.3) " · yağış" else ""
+    }
+
     /** Onumuzdeki bir saat icin motorcu uyarilari. yer: "" ya da " ileride". */
     fun uyarilar(d: List<Dilim>, yer: String = ""): List<Uyari> {
         if (d.isEmpty()) return emptyList()

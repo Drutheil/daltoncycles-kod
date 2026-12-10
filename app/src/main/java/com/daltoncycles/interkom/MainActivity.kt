@@ -332,7 +332,10 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { if (SesServisi.fisilti.value != null) komut(SesServisi.FISILTI_BITIR) }
         }
         ana.addView(fisiltiSerit, LinearLayout.LayoutParams(SAR, SAR).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        trafikYazi = yazi("", 12f, SOLUK).apply { tag = "trafik"; gravity = Gravity.CENTER; visibility = View.GONE }
+        trafikYazi = yazi("", 14f, BEYAZ, kalin = true).apply {
+            tag = "trafik"; gravity = Gravity.CENTER; visibility = View.GONE
+            setPadding(dp(14), dp(6), dp(14), dp(6)); background = kutu(YUZEY, 16)
+        }
         ana.addView(trafikYazi, olcu(DOLU, SAR, ust = 8))
 
         // Alt dugmeler
@@ -447,7 +450,7 @@ class MainActivity : ComponentActivity() {
                 launch { SesServisi.cikis.collect { if (it > acilis) finishAndRemoveTask() } }
                 launch {
                     while (true) {
-                        hizGoster(); radarGuncelle()
+                        hizGoster(); radarGuncelle(); yolIzleyiciAyarla()
                         anaHarita?.guncelle()
                         kotlinx.coroutines.delay(1000)
                     }
@@ -456,7 +459,9 @@ class MainActivity : ComponentActivity() {
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
                 launch { SesServisi.fisildayan.collect { fisiltiGoster() } }
                 launch {
-                    kotlinx.coroutines.flow.combine(YolIzleyici.trafik, YolIzleyici.hava) { t, h -> listOfNotNull(h, t).joinToString("\n") }.collect { t ->
+                    kotlinx.coroutines.flow.combine(YolIzleyici.trafik, YolIzleyici.hava, YolIzleyici.havaSimdi) { t, h, s ->
+                        listOfNotNull(listOfNotNull(s, h).joinToString(" · ").ifEmpty { null }, t).joinToString("\n")
+                    }.collect { t ->
                         trafikYazi.text = t
                         trafikYazi.visibility = if (t.isNotEmpty()) View.VISIBLE else View.GONE
                     }
@@ -1331,17 +1336,27 @@ class MainActivity : ComponentActivity() {
         radar.yenile()
     }
 
+    /** Kanala bagli degilken de hava, hiz siniri ve radar bilgisi gelsin (sessiz; bagliyken servis yapar). */
+    private var yolIsi: kotlinx.coroutines.Job? = null
+    private fun yolIzleyiciAyarla() {
+        val gerek = !SesServisi.durum.value.acik && KonumTakip.izinVar(this)
+        if (gerek && yolIsi == null) {
+            yolIsi = lifecycleScope.launch { YolIzleyici(applicationContext, { m -> android.util.Log.i("Daltoncycles", "yol (sessiz): $m") }) { false }.calis() }
+        } else if (!gerek && yolIsi != null) {
+            yolIsi?.cancel(); yolIsi = null
+        }
+    }
+
     /** Ust bardaki hiz gostergesi: konum aciksa ve hareket varsa. */
     private fun hizGoster() {
         val h = KonumTakip.hizKmh
         val taze = h != null && System.currentTimeMillis() - KonumTakip.hizZamani < 5000
-        hizYazi.visibility = if (taze && SesServisi.durum.value.acik) View.VISIBLE else View.GONE
-        if (taze) {
-            val sinir = YolIzleyici.hizSiniri.value
-            val asti = sinir != null && h!! >= sinir * 1.1f + 3
-            hizYazi.text = "${h!!.roundToInt()} km/s" + (sinir?.let { " · sınır $it" } ?: "")
-            hizYazi.background = kutu(if (asti) Color.parseColor("#E5322D") else YUZEY2, 99)
-        }
+        val sinir = YolIzleyici.hizSiniri.value
+        // Hiz ya da yolun hiz siniri biliniyorsa (bagli olmasan da) ustte gosterilir
+        hizYazi.visibility = if (taze || sinir != null) View.VISIBLE else View.GONE
+        val asti = taze && sinir != null && h!! >= sinir * 1.1f + 3
+        hizYazi.text = listOfNotNull(if (taze) "${h!!.roundToInt()} km/s" else null, sinir?.let { "sınır $it" }).joinToString(" · ")
+        hizYazi.background = kutu(if (asti) Color.parseColor("#E5322D") else YUZEY2, 99)
     }
 
     private fun sayfaAc(s: View) {
@@ -1772,6 +1787,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() { etkin = false; anaHarita?.onPause(); super.onPause() }
     override fun onStop() {
         basladi = false; anaHarita?.onStop()
+        yolIsi?.cancel(); yolIsi = null
         if (konumBende) { KonumTakip.birak(); konumBende = false }
         super.onStop()
     }

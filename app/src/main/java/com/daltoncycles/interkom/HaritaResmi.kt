@@ -99,6 +99,19 @@ class HaritaResmi(private val ctx: Context) {
                 yaziYaz(c, yazi, q.x, q.y, 10 * o, Color.parseColor("#FFC93C"))
             }
         }
+        // Radar kameralari (kirmizi) ve IBB duyurulari (turuncu): sadece resmin icindekiler
+        fun isaret(n: Nokta, renk: Int, yazi: String) {
+            val q = nokta(n)
+            if (q.x < -20 || q.y < -20 || q.x > gen + 20 || q.y > yuk + 20) return
+            p.style = Paint.Style.FILL
+            p.color = Color.parseColor("#0E0F14"); c.drawCircle(q.x, q.y, 10 * o, p)
+            p.color = renk; c.drawCircle(q.x, q.y, 8 * o, p)
+            yaziYaz(c, yazi, q.x, q.y, 9 * o, Color.WHITE)
+        }
+        val merkez = KonumTakip.benim.value
+        fun yakin(n: Nokta) = merkez == null || (kotlin.math.abs(n.lat - merkez.lat) < 0.15 && kotlin.math.abs(n.lon - merkez.lon) < 0.2)
+        YolIzleyici.ibbDuyurulari.filter { yakin(it.nokta) }.take(80).forEach { isaret(it.nokta, Color.parseColor("#F08A24"), "!") }
+        YolIzleyici.radarlar.filter { yakin(it.nokta) }.take(120).forEach { isaret(it.nokta, Color.parseColor("#E5322D"), "R") }
         for ((ad, n, renk) in cizim.kisiOzellikleri()) {
             val q = nokta(n)
             p.style = Paint.Style.FILL
