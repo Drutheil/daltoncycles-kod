@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android Auto ayni paketten tek simge gosteriyor: muzik ekrani yerine tam ekran harita (acil, mola, cikis) acilsin -->
 <automotiveApp>
+    <uses name="media" />
     <uses name="template" />
 </automotiveApp>
