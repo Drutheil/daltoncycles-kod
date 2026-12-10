@@ -9,8 +9,8 @@ android {
         applicationId = "com.daltoncycles.interkom"
         minSdk = 26
         targetSdk = 34
-        versionCode = 47
-        versionName = "2.36"
+        versionCode = 48
+        versionName = "2.37"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Telefona dagitilan surumde sadece telefon islemcileri: dosya yarisina iner.
         if (project.hasProperty("dagitim")) {

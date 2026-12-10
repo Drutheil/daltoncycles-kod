@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var yasakListe: LinearLayout
     private lateinit var tasimaSayfa: LinearLayout
     private lateinit var sesListe: LinearLayout
+    private lateinit var sesBolumu: LinearLayout
     private lateinit var konusuncaSec: android.widget.Switch
     private lateinit var hassasiyetKutusu: LinearLayout
     private lateinit var hassasiyetCubuk: android.widget.SeekBar
@@ -792,10 +793,13 @@ class MainActivity : ComponentActivity() {
         addView(hassasiyetKutusu)
 
         // Olay sesleri
-        addView(etiket("SESLER"), olcu(DOLU, SAR, ust = 22))
-        addView(yazi("Olaylarda kendi ses dosyanı çaldırabilirsin. Seçmezsen telefon sesli söyler.", 12f, SOLUK), olcu(DOLU, SAR, ust = 4))
+        // Sesleri sadece yonetici ozellestirir; odadaki herkes onun seslerini duyar
+        sesBolumu = dikey().apply { tag = "sesBolumu" }
+        sesBolumu.addView(etiket("SESLER"), olcu(DOLU, SAR, ust = 22))
+        sesBolumu.addView(yazi("Seçtiğin sesleri odadaki herkes duyar. Seçmezsen telefon sesli söyler.", 12f, SOLUK), olcu(DOLU, SAR, ust = 4))
         sesListe = dikey()
-        addView(sesListe)
+        sesBolumu.addView(sesListe)
+        addView(sesBolumu)
         sesleriGoster()
 
         // Yonetici girisi (davetle katilan uyelerde hic gorunmez)
@@ -1531,6 +1535,7 @@ class MainActivity : ComponentActivity() {
         hizliDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         molaDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         gerideKutu.visibility = if (d.bagli && d.yonetebilir) View.VISIBLE else View.GONE
+        sesBolumu.visibility = if (Giris.kayitli(this) is Giris.Uye) View.GONE else View.VISIBLE
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
