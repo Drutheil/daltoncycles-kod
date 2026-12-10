@@ -10,6 +10,8 @@ if [ -n "$P" ]; then
   adb shell 'cat /data/anr/$(ls -t /data/anr/ | head -1)' > /tmp/yigin.txt 2>&1
   grep -A50 -E '^"main"' /tmp/yigin.txt | head -60
   grep -A30 -E '^"Instr' /tmp/yigin.txt | head -35
+  echo "--- RenderThread ve GL"
+  grep -A25 -E '^"(RenderThread|GLThread|TextureViewRend|MapLibre)' /tmp/yigin.txt | grep -v "libart.so" | head -90
   wc -l /tmp/yigin.txt
 fi
 echo "=== CALISAN TEST"

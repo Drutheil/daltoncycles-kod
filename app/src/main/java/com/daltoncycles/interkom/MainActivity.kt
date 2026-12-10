@@ -1313,6 +1313,7 @@ class MainActivity : ComponentActivity() {
     private fun sayfaAc(s: View) {
         acikSayfa?.visibility = View.GONE
         acikSayfa = s
+        anaHarita?.onStop() // sayfa haritayi ortuyor: cizimi durdur (pil ve GPU)
         if (::hizYazi.isInitialized) menuGuncelle()
         if (s == kisiSayfa && ::radar.isInitialized) radarGuncelle()
         perde.visibility = View.VISIBLE
@@ -1326,6 +1327,7 @@ class MainActivity : ComponentActivity() {
     private fun sayfaKapat() {
         acikSayfa?.visibility = View.GONE
         acikSayfa = null
+        anaHarita?.let { if (basladi) it.onStart(); if (etkin) it.onResume() }
         if (::hizYazi.isInitialized) menuGuncelle()
         perde.visibility = View.GONE
         currentFocus?.clearFocus()
@@ -1357,8 +1359,8 @@ class MainActivity : ComponentActivity() {
             anaHarita = try {
                 AnaHarita(this, null).also { h ->
                     ortaAlan.addView(h.kutu, 0, FrameLayout.LayoutParams(DOLU, DOLU).apply { setMargins(0, dp(6), 0, dp(6)) })
-                    if (basladi) h.onStart()
-                    if (etkin) h.onResume()
+                    if (basladi && acikSayfa == null) h.onStart()
+                    if (etkin && acikSayfa == null) h.onResume()
                 }
             } catch (e: Throwable) {
                 android.util.Log.w("Daltoncycles", "ana harita açılamadı: $e")
@@ -1709,7 +1711,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("Vazgeç", null).show()
     }
 
-    override fun onStart() { super.onStart(); basladi = true; anaHarita?.onStart() }
+    override fun onStart() { super.onStart(); basladi = true; if (acikSayfa == null) anaHarita?.onStart() }
     override fun onPause() { etkin = false; anaHarita?.onPause(); super.onPause() }
     override fun onStop() { basladi = false; anaHarita?.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); anaHarita?.onLowMemory() }
@@ -1718,7 +1720,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         etkin = true
-        anaHarita?.onResume()
+        if (acikSayfa == null) anaHarita?.onResume()
         val n = davetSiradaki
         if (n >= 0) {
             davetSiradaki = -1
