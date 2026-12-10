@@ -1988,10 +1988,13 @@ class MainActivity : ComponentActivity() {
         return try {
             val klasor = java.io.File(cacheDir, "paylas").apply { mkdirs() }
             val dosya = java.io.File(klasor, "Daltoncycles-kurulum.mp4")
-            if (!dosya.exists() || dosya.length() == 0L) assets.open("kurulum.mp4").use { g -> dosya.outputStream().use { g.copyTo(it) } }
+            // Uygulama guncellenince eski videonun kopyasi kalmasin: kopya guncellemeden eskiyse yenisi alinir.
+            val guncellendi = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+            if (!dosya.exists() || dosya.length() == 0L || dosya.lastModified() < guncellendi)
+                assets.open("kurulum.mp4").use { g -> dosya.outputStream().use { g.copyTo(it) } }
             val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.dosya", dosya)
             Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_TEXT, "Daltoncycles kurulumu, 2 dakikalık video 🎬")
+                .putExtra(Intent.EXTRA_TEXT, "Daltoncycles kurulum ve kullanım videosu 🎬")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (e: Exception) {
             uyar("Video hazırlanamadı")

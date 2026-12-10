@@ -64,6 +64,8 @@ jobs:
         if: failure()
         run: tail -60 sunucu.log; tail -30 aile.log; tail -30 asistan.log; cat app/build/outputs/androidTest-results/connected/debug/*.xml | head -80 || true
       - name: APK yayinla
+        # Gruba yayin sadece ana daldan: denemeler telefonlara gitmez
+        if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gradle --no-daemon assembleDebug -Pdagitim

@@ -75,29 +75,37 @@ TX, TY, TW, TH = 240, 380, 600, 1200     # ekran alani
 CER = 18                                 # cerceve kalinligi
 
 def ekran_sc(ad):
+    """Gercek ekran goruntusu (1080x2400): yonetici rozeti silinir, eski surum yazisi duzeltilir,
+    600x1200 telefon alanina ortalanir (540x1200, yanlar koyu)."""
     im = Image.open(os.path.join(SS, ad + ".png")).convert("RGB")
     d = ImageDraw.Draw(im)
-    # Yonetici rozetini sil (arkadaslar gormez)
-    if im.size == (320, 640):
-        # Yonetici rozetini her ekranda sil (zemin rengiyle, karartilmis ekranlarda da)
-        bolge = [im.getpixel((x, y)) for x in range(80, 150, 3) for y in range(50, 68, 3)]
-        if any(p[0] > 38 and p[0] - p[2] > 25 for p in bolge):
-            d.rectangle((74, 46, 160, 72), fill=im.getpixel((70, 58)))
-    if ad == "25-rotalarim":
-        alt = im.getpixel((82, 592))
-        d.rectangle((88, 546, 223, 582), fill=(66, 66, 66))
-        d.rectangle((88, 583, 231, 593), fill=alt)
-    if ad == "17-hizli-mesaj":
-        # Testten kalan "odadan cikardi" bildirimini ort
-        d.rectangle((24, 548, 296, 640), fill=im.getpixel((16, 600)))
-    # Eski surumde Cikis dugmesindeki simge kutu olarak gorunuyordu: ort
-    if im.size == (320, 640) and im.getpixel((205, 593))[:3] == (35, 38, 52) and sum(im.getpixel((222, 593))[:3]) > 500:
-        d.rectangle((215, 584, 229, 603), fill=(35, 38, 52))
+    px = im.load()
+    # Yonetici rozeti: baslik satirindaki kahverengi kutu (zeminle birlikte)
+    xs, ys = [], []
+    for y in range(180, 262, 2):
+        for x in range(240, 690, 2):
+            r, g, b = px[x, y]
+            if r > 28 and r - b > 12 and r < 250:
+                xs.append(x); ys.append(y)
+    if len(xs) > 60:
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        renk = px[x0 - 12, y0 - 14]
+        d.rectangle((x0 - 8, y0 - 8, x1 + 8, y1 + 8), fill=renk)
+    # "Yeni surum 2.32 var" seridi: surum numarasiz yaz (sadece bu seridin oldugu ekranlar)
+    if ad in ("21-aile", "31-ana-harita", "32-rotalar-menu", "19-fisilti", "29-alt-menu"):
+        renk = px[60, 368]
+        d.rectangle((90, 322, 990, 414), fill=renk)
+        d.text((540, 368), "Yeni sürüm var · Güncelle", font=font(1, 40), fill=(17, 17, 17), anchor="mm")
     if ad == "1-giris":
-        d.rectangle((30, 448, 290, 476), fill=ZEMIN)
-        ff = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Regular.otf", 15)
-        d.text((160, 462), "Ali olarak katılacaksın", font=ff, fill=SOLUK, anchor="mm")
-    return im.resize((TW, TH), Image.LANCZOS)
+        d.rectangle((200, 1600, 880, 1650), fill=px[100, 1625])
+        d.text((540, 1624), "Ali olarak katılacaksın", font=font(0, 30), fill=SOLUK, anchor="mm")
+    if ad == "17-hizli-mesaj":
+        d.rectangle((200, 2080, 880, 2160), fill=px[100, 2120])
+    if ad == "24-rota-bitir":
+        d.rectangle((560, 2050, 1060, 2130), fill=px[1070, 2120])
+    tuval = Image.new("RGB", (TW, TH), (14, 15, 20))
+    tuval.paste(im.resize((540, 1200), Image.LANCZOS), (30, 0))
+    return tuval
 
 def bos_ekran(renk=ZEMIN):
     return Image.new("RGB", (TW, TH), renk)
@@ -137,7 +145,7 @@ def sohbet_ekrani(vurgu=None, menu=False):
             lg = logo(90); im.paste(lg, (205, y + 40), lg)
             d.ellipse((222, y + 150, 278, y + 206), fill=(255, 255, 255))
             d.polygon([(242, y + 162), (242, y + 194), (268, y + 178)], fill=(20, 20, 20))
-            d.text((52, y + 258), "Daltoncycles kurulumu, 2 dakika", font=f2, fill=BEYAZ)
+            d.text((52, y + 258), "Daltoncycles kurulumu ve kullanımı", font=f2, fill=BEYAZ)
             konumlar.append(kutu)
             y += 322
             continue
@@ -513,37 +521,38 @@ def sahne_tanimlari():
         dict(ekran=s3, dokun=mrk(k3[1]), uzun=True),
         dict(ekran=s3m, dokun=mrk(k3m[3])),
     ])
-    yapistir = sc_konum("", 160, 397)
-    baglan = sc_konum("", 160, 561)
+    k = lambda x, y: (30 + x // 2, y // 2)   # 1080x2400 ekran koordinati -> telefon alani
+    yapistir = k(540, 1161)
+    baglan = k(540, 1770)
     mik, _ = izin_ekrani(giris, "Mikrofon", "Daltoncycles ses kaydetsin mi? Konuşabilmen için gerekli.")
     kon, _ = izin_ekrani(giris, "Konum", "Daltoncycles konumuna erişsin mi? Harita için gerekli.")
     sms, sd = izin_ekrani(giris, "SMS", "Daltoncycles SMS göndersin mi? Kaza olursa haber vermek için.")
     izin_ver = mrk(sd[1])
-
-    def ikonlar(im):
-        pass
 
     def kullanim_kart(im):
         d = ImageDraw.Draw(im)
         d.ellipse((W // 2 - 190, 520, W // 2 + 190, 900), fill=SARI)
         ortala(d, W // 2, 712, "?", font(4, 240), (17, 17, 17))
         ortala(d, W // 2, 1040, "Nasıl kullanılır", font(3, 70), BEYAZ)
-        ortala(d, W // 2, 1130, "Ana ekrandan Android Auto'ya", font(0, 42), SOLUK)
+        ortala(d, W // 2, 1130, "Sohbetten Android Auto'ya", font(0, 42), SOLUK)
 
-    auto_im = Image.open(os.path.join(SS, "12-arac-harita.png")).convert("RGB")
+    kapak = Image.open(os.path.join(SS, "13-kapak-harita.png")).convert("RGB")
 
     def auto_kart(im):
         d = ImageDraw.Draw(im)
         ortala(d, W // 2, 250, "Android Auto", font(3, 64), BEYAZ)
-        en = W - 120
-        boy = int(en * auto_im.height / auto_im.width)
-        a = auto_im.resize((en, boy), Image.LANCZOS)
-        y0 = 560
-        d.rounded_rectangle((40, y0 - 20, W - 40, y0 + boy + 20), 40, fill=(40, 43, 54))
+        ortala(d, W // 2, 330, "Müzik bölümünde", font(1, 44), SARI)
+        en = 640
+        boy = int(en * kapak.height / kapak.width)
+        a = kapak.resize((en, boy), Image.LANCZOS)
+        x0, y0 = (W - en) // 2, 470
+        d.rounded_rectangle((x0 - 20, y0 - 20, x0 + en + 20, y0 + boy + 20), 40, fill=(40, 43, 54))
         maske = Image.new("L", (en, boy), 0)
         ImageDraw.Draw(maske).rounded_rectangle((0, 0, en, boy), 26, fill=255)
-        im.paste(a, (60, y0), maske)
-        ortala(d, W // 2, y0 + boy + 120, "Motor ekranında da aynı düğmeler", font(1, 44), SOLUK)
+        im.paste(a, (x0, y0), maske)
+        y = y0 + boy + 110
+        for satir in ("Sohbete bağlan · Mikrofon", "Hızlı mesaj · Mola · Acil yardım"):
+            ortala(d, W // 2, y, satir, font(1, 44), BEYAZ); y += 70
 
     S["adim4"] = dict(adim=4, baslik="Davet ve bağlan", durumlar=[
         dict(ekran=None, ust=adim_kart(4, "Davet ve bağlan")),
@@ -558,67 +567,90 @@ def sahne_tanimlari():
         dict(ekran=sohbet_ap),
         dict(ekran=None, ust=kullanim_kart),
     ])
-    k = lambda x, y: sc_konum("", x, y)
+    harita_panel = ekran_sc("37-harita-panel")
     harita = ekran_sc("11-harita")
     hizli = ekran_sc("17-hizli-mesaj")
+    radar = ekran_sc("30-grup-radari")
     fis = ekran_sc("19-fisilti")
+    rota = ekran_sc("21-aile")
+    rotalar = ekran_sc("32-rotalar-menu")
     aile = ekran_sc("21-aile")
     aile_s = ekran_sc("22-aile-sayfasi")
-    rotalarim = ekran_sc("25-rotalarim")
-    acil_uy = ekran_sc("15-acil-uyari")
+    acil_diger = ekran_sc("38-acil-diger")
+    acil_harita = ekran_sc("16-acil-harita")
     kaza = ekran_sc("14-kaza-geri-sayim")
+    prova = ekran_sc("27-kaza-prova")
     ayar = ekran_sc("4-ayarlar")
+    guncel = ekran_sc("31-ana-harita")
     acil_sor, asd = pencere(sohbet_ap, "Acil yardım", "Gruptaki herkese \"acil durum var\" mesajı ve konumun gidecek. Gönderilsin mi?", [("Vazgeç", False), ("Gönder", True)])
-    S["ana"] = dict(adim=None, baslik="Ana ekran", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(160, 477)),
-        dict(ekran=[(0, sohbet_ap), (0.25, kapali), (0.8, sohbet_ap)], dokun=k(160, 477)),
-        dict(ekran=sohbet_ap, adimli=[(0, k(55, 477)), (0.5, k(264, 477))]),
+    MENU = {"sohbet": k(108, 2190), "harita": k(322, 2190), "grup": k(540, 2190), "rotalar": k(756, 2190), "ayarlar": k(972, 2190)}
+    S["ana"] = dict(adim=None, baslik="Sohbet ekranı", durumlar=[
+        dict(ekran=sohbet_ap, dokun=k(540, 1740)),
+        dict(ekran=[(0, sohbet_ap), (0.25, kapali), (0.8, sohbet_ap)], dokun=k(540, 1740)),
+        dict(ekran=sohbet_ap, adimli=[(0, k(312, 1740)), (0.5, k(762, 1740))]),
+    ])
+    S["menu"] = dict(adim=None, baslik="Alt menü", durumlar=[
+        dict(ekran=sohbet_ap, adimli=[(0, MENU["sohbet"]), (0.5, MENU["ayarlar"])]),
+        dict(ekran=[(0, sohbet_ap), (0.2, harita_panel), (0.4, radar), (0.6, rotalar), (0.8, ayar)],
+             adimli=[(0, MENU["harita"]), (0.2, MENU["grup"]), (0.4, MENU["rotalar"]), (0.6, MENU["ayarlar"]), (0.8, None)]),
     ])
     S["harita"] = dict(adim=None, baslik="Harita", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(178, 58)),
+        dict(ekran=sohbet_ap, dokun=MENU["harita"]),
+        dict(ekran=harita_panel),
         dict(ekran=harita),
     ])
     S["hizli"] = dict(adim=None, baslik="Hızlı mesaj", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(100, 388)),
-        dict(ekran=hizli, dokun=k(160, 278)),
+        dict(ekran=sohbet_ap, dokun=k(318, 1572)),
+        dict(ekran=hizli, dokun=k(540, 1473)),
+    ])
+    S["grup"] = dict(adim=None, baslik="Grup", durumlar=[
+        dict(ekran=sohbet_ap, dokun=MENU["grup"]),
+        dict(ekran=radar),
     ])
     S["fisilti"] = dict(adim=None, baslik="Fısıltı", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(55, 477)),
-        dict(ekran=fis, dokun=k(160, 388)),
+        dict(ekran=radar),
+        dict(ekran=fis, dokun=k(540, 1482)),
     ])
     S["rota"] = dict(adim=None, baslik="Rota", durumlar=[
-        dict(ekran=fis, dokun=k(250, 292)),
-        dict(ekran=rotalarim, dokun=k(250, 208)),
+        dict(ekran=rota, dokun=k(540, 1466)),
+        dict(ekran=rota, dokun=k(840, 1216)),
+        dict(ekran=rotalar, dokun=k(900, 1395)),
     ])
     S["aile"] = dict(adim=None, baslik="Aile linki", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(229, 388)),
+        dict(ekran=sohbet_ap, dokun=k(816, 1572)),
         dict(ekran=aile_s),
-        dict(ekran=aile, dokun=k(230, 380)),
+        dict(ekran=aile, dokun=k(816, 1330)),
     ])
     S["acil"] = dict(adim=None, baslik="Acil yardım", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(98, 593)),
+        dict(ekran=sohbet_ap, dokun=k(330, 1996)),
         dict(ekran=acil_sor, dokun=mrk(asd[1])),
-        dict(ekran=acil_uy, dokun=k(160, 326)),
+        dict(ekran=[(0, acil_diger), (0.5, acil_harita)]),
     ])
     S["kaza"] = dict(adim=None, baslik="Kaza uyarısı", durumlar=[
         dict(ekran=kaza),
-        dict(ekran=kaza, dokun=k(160, 452)),
+        dict(ekran=kaza, dokun=k(540, 1520)),
         dict(ekran=kaza),
-        dict(ekran=[(0, sohbet_ap), (0.3, ayar)], adimli=[(0, k(278, 58))]),
+        dict(ekran=[(0, sohbet_ap), (0.25, ayar), (0.6, prova)], adimli=[(0, MENU["ayarlar"]), (0.25, None)]),
     ])
     S["auto"] = dict(adim=None, baslik=None, durumlar=[
         dict(ekran=None, ust=auto_kart),
         dict(ekran=None, ust=auto_kart),
     ])
     S["cikis"] = dict(adim=None, baslik="Çıkış", durumlar=[
-        dict(ekran=sohbet_ap, dokun=k(243, 593)),
+        dict(ekran=sohbet_ap, dokun=k(830, 1996)),
     ])
     bt, btn = bluetooth_ekrani()
-    gun, gd = guncelleme_ekrani()
+
+    def ipucu_kart(im):
+        d = ImageDraw.Draw(im)
+        d.ellipse((W // 2 - 190, 520, W // 2 + 190, 900), fill=SARI)
+        ortala(d, W // 2, 712, "!", font(4, 240), (17, 17, 17))
+        ortala(d, W // 2, 1040, "İpuçları", font(3, 70), BEYAZ)
+
     S["ipucu"] = dict(adim=None, baslik="Son bir şey", durumlar=[
-        dict(ekran=bt),
+        dict(ekran=None, ust=ipucu_kart),
         dict(ekran=bt, dokun=btn),
-        dict(ekran=gun, dokun=mrk(gd)),
+        dict(ekran=guncel, dokun=k(540, 368)),
     ])
 
     def son_kart(im):
@@ -731,7 +763,7 @@ def ses_yap(sira):
         w.writeframes(s.astype(np.int16).tobytes())
 
 
-SIRA = ["baslik", "mesajlar", "adim1", "adim2", "adim3", "adim4", "sohbet", "ana", "harita", "hizli", "fisilti", "rota", "aile", "acil", "kaza", "auto", "cikis", "ipucu", "son"]
+SIRA = ["baslik", "mesajlar", "adim1", "adim2", "adim3", "adim4", "sohbet", "ana", "menu", "harita", "hizli", "grup", "fisilti", "rota", "aile", "acil", "kaza", "auto", "cikis", "ipucu", "son"]
 
 if __name__ == "__main__":
     S = sahne_tanimlari()
