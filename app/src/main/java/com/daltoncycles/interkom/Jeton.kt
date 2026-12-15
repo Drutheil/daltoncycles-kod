@@ -6,7 +6,9 @@ import javax.crypto.spec.SecretKeySpec
 
 /** LiveKit giris jetonu (HS256 JWT). */
 object Jeton {
-    const val ODA = "daltoncycles"
+    const val ANA_ODA = "daltoncycles"
+    /** Su an kullanilan oda: yonetici sectigi oda, uye ise jetonundaki oda. */
+    @Volatile var ODA = ANA_ODA
     const val YONETICI = "yonetici"
     const val YETKILI = "yetkili"
 
