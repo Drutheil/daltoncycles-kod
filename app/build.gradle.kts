@@ -9,8 +9,13 @@ android {
         applicationId = "com.daltoncycles.interkom"
         minSdk = 26
         targetSdk = if (project.hasProperty("play")) 36 else 34
-        versionCode = 51
-        versionName = "2.39"
+        versionCode = 53
+        versionName = "2.40"
+        // Google Maps anahtari: ortam degiskeni, -PMAPS_KEY ya da depodaki maps.key dosyasi. Yoksa eski harita (MapLibre) kullanilir.
+        val haritaAnahtari = (System.getenv("MAPS_KEY") ?: (project.findProperty("MAPS_KEY") as String?)
+            ?: file("maps.key").takeIf { it.exists() }?.readText()).orEmpty().trim()
+        manifestPlaceholders["MAPS_KEY"] = haritaAnahtari
+        buildConfigField("boolean", "GOOGLE_HARITA", (haritaAnahtari.isNotEmpty()).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Telefona dagitilan surumde sadece telefon islemcileri: dosya yarisina iner.
         if (project.hasProperty("dagitim")) {
@@ -32,6 +37,7 @@ android {
         // Telefona dagitilan surum hata ayiklanamaz: USB ile baglanan biri uygulama verilerini (davet, yonetici anahtari) okuyamasin.
         getByName("debug") { if (project.hasProperty("dagitim")) isDebuggable = false }
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -42,6 +48,7 @@ dependencies {
     implementation("androidx.car.app:app:1.4.0")
     implementation("androidx.media:media:1.7.0")
     implementation("org.maplibre.gl:android-sdk:11.8.0")
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
     implementation("io.livekit:livekit-android:2.31.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")

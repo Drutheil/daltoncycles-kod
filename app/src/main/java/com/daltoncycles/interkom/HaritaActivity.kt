@@ -48,7 +48,11 @@ import org.maplibre.geojson.Point
 
 /** Rota ve gruptakilerin konumu. */
 class HaritaActivity : ComponentActivity() {
-    private lateinit var harita: MapView
+    private var harita: MapView? = null
+    private var gHarita: com.google.android.gms.maps.MapView? = null
+    private var gm: com.google.android.gms.maps.GoogleMap? = null
+    private val google = BuildConfig.GOOGLE_HARITA
+    private val gCizim by lazy { GoogleCizim(this, cizim) }
     private var mlHarita: MapLibreMap? = null
     private var stil: Style? = null
     private lateinit var baslik: TextView
@@ -111,9 +115,17 @@ class HaritaActivity : ComponentActivity() {
         window.navigationBarColor = ZEMIN
 
         val kok = FrameLayout(this).apply { setBackgroundColor(ZEMIN) }
-        harita = MapView(this).apply { tag = "harita" }
-        harita.onCreate(savedInstanceState)
-        kok.addView(harita, FrameLayout.LayoutParams(-1, -1))
+        if (google) {
+            val g = com.google.android.gms.maps.MapView(this).apply { tag = "harita" }
+            g.onCreate(savedInstanceState)
+            gHarita = g
+            kok.addView(g, FrameLayout.LayoutParams(-1, -1))
+        } else {
+            val h = MapView(this).apply { tag = "harita" }
+            h.onCreate(savedInstanceState)
+            harita = h
+            kok.addView(h, FrameLayout.LayoutParams(-1, -1))
+        }
 
         // Ust kart: rota ve sonraki durak
         val kart = LinearLayout(this).apply {
@@ -222,7 +234,18 @@ class HaritaActivity : ComponentActivity() {
         kok.sistemBosluguVer()
         if (intent.getBooleanExtra("rotaEkle", false)) kok.post { rotaPenceresi() }
 
-        harita.getMapAsync { m ->
+        gHarita?.getMapAsync { g ->
+            gm = g
+            g.uiSettings.isCompassEnabled = true
+            g.uiSettings.isRotateGesturesEnabled = false
+            g.uiSettings.isMapToolbarEnabled = false
+            g.uiSettings.isZoomControlsEnabled = false
+            g.isTrafficEnabled = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean("googleTrafik", true)
+            g.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(41.01, 28.98), 10f))
+            gCizim.temizle()
+            ciz()
+        }
+        harita?.getMapAsync { m ->
             mlHarita = m
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.isRotateGesturesEnabled = false
@@ -258,6 +281,14 @@ class HaritaActivity : ComponentActivity() {
         val s = stil
         val r = SesServisi.rota.value
         val d = SesServisi.durum.value
+        val g = gm
+        if (g != null) {
+            if (gCizim.guncelle(g)) ilkKamera = false
+            if (!ilkKamera) {
+                ilkKamera = true
+                if (r != null) rotayiGoster() else if (KonumTakip.benim.value != null) beniGoster() else ilkKamera = false
+            }
+        }
         if (s != null) {
             if (cizim.guncelle(s)) ilkKamera = false
             if (!ilkKamera) {
@@ -281,6 +312,7 @@ class HaritaActivity : ComponentActivity() {
     }
 
     private fun rotayiGoster() {
+        gm?.let { gCizim.rotayiGoster(it, dp(70)); return }
         val m = mlHarita ?: return
         val r = SesServisi.rota.value ?: return
         val b = LatLngBounds.Builder()
@@ -289,14 +321,28 @@ class HaritaActivity : ComponentActivity() {
     }
 
     private fun beniGoster() {
+        val ben = KonumTakip.benim.value
+        gm?.let { g ->
+            if (ben == null) return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
+            g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), 15f))
+            return
+        }
         val m = mlHarita ?: return
-        val ben = KonumTakip.benim.value ?: return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
+        if (ben == null) return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
         m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(ben.lat, ben.lon), 14.5))
     }
 
     private fun herkesiGoster() {
-        val m = mlHarita ?: return
         val hepsi = cizim.kisiOzellikleri().map { it.second } + SesServisi.rota.value?.duraklar.orEmpty()
+        gm?.let { g ->
+            when {
+                hepsi.isEmpty() -> return
+                hepsi.size == 1 -> g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(hepsi[0].lat, hepsi[0].lon), 14.5f))
+                else -> gCizim.sinirlaGit(g, hepsi, dp(70))
+            }
+            return
+        }
+        val m = mlHarita ?: return
         when {
             hepsi.isEmpty() -> return
             hepsi.size == 1 -> m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(hepsi[0].lat, hepsi[0].lon), 14.0))
@@ -375,13 +421,13 @@ class HaritaActivity : ComponentActivity() {
         setOnClickListener { tikla() }
     }
 
-    override fun onStart() { super.onStart(); harita.onStart() }
-    override fun onResume() { super.onResume(); harita.onResume() }
-    override fun onPause() { harita.onPause(); super.onPause() }
-    override fun onStop() { harita.onStop(); super.onStop() }
-    override fun onLowMemory() { super.onLowMemory(); harita.onLowMemory() }
-    override fun onDestroy() { harita.onDestroy(); super.onDestroy() }
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); harita.onSaveInstanceState(outState) }
+    override fun onStart() { super.onStart(); harita?.onStart(); gHarita?.onStart() }
+    override fun onResume() { super.onResume(); harita?.onResume(); gHarita?.onResume() }
+    override fun onPause() { harita?.onPause(); gHarita?.onPause(); super.onPause() }
+    override fun onStop() { harita?.onStop(); gHarita?.onStop(); super.onStop() }
+    override fun onLowMemory() { super.onLowMemory(); harita?.onLowMemory(); gHarita?.onLowMemory() }
+    override fun onDestroy() { harita?.onDestroy(); gHarita?.onDestroy(); super.onDestroy() }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); harita?.onSaveInstanceState(outState); gHarita?.onSaveInstanceState(outState) }
 
     companion object {
         const val STIL = "https://tiles.openfreemap.org/styles/liberty"

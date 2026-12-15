@@ -8,6 +8,8 @@ permissions:
 jobs:
   play:
     runs-on: ubuntu-latest
+    env:
+      MAPS_KEY: ${{ secrets.MAPS_KEY }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
