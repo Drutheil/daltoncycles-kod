@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var tasimaSayfa: LinearLayout
     private lateinit var sesListe: LinearLayout
     private lateinit var sesBolumu: LinearLayout
+    private lateinit var uyeOdaDugme: View
     private lateinit var konusuncaSec: android.widget.Switch
     private lateinit var hassasiyetKutusu: LinearLayout
     private lateinit var hassasiyetCubuk: android.widget.SeekBar
@@ -803,6 +804,8 @@ class MainActivity : ComponentActivity() {
         sesListe = dikey()
         sesBolumu.addView(sesListe)
         addView(sesBolumu)
+        uyeOdaDugme = dugme("🚪  Oda seç", YUZEY2, BEYAZ, 14f) { uyeOdaSec() }.apply { tag = "uyeOdaSec"; visibility = View.GONE }
+        addView(uyeOdaDugme, olcu(DOLU, dp(46), ust = 14))
         sesleriGoster()
 
         // Yonetici girisi (davetle katilan uyelerde hic gorunmez)
@@ -1550,6 +1553,7 @@ class MainActivity : ComponentActivity() {
         molaDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         gerideKutu.visibility = if (d.bagli && d.yonetebilir) View.VISIBLE else View.GONE
         sesBolumu.visibility = if (Giris.kayitli(this) is Giris.Uye) View.GONE else View.VISIBLE
+        uyeOdaDugme.visibility = if (Giris.kayitli(this) is Giris.Uye && Odalar.uyeListe(this).size >= 2) View.VISIBLE else View.GONE
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
@@ -1749,7 +1753,8 @@ class MainActivity : ComponentActivity() {
     private fun yeniOdaSor() {
         giris() as? Giris.Yonetici ?: return uyar("Önce yönetici girişi yap")
         val alan = EditText(this).apply { hint = "Oda adı (örn. cumartesi-gezisi)"; inputType = android.text.InputType.TYPE_CLASS_TEXT }
-        val kutu = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(alan, LinearLayout.LayoutParams(-1, -2)) }
+        val sifreAlan = EditText(this).apply { hint = "Oda şifresi (boş bırakırsan şifresiz)"; inputType = android.text.InputType.TYPE_CLASS_TEXT }
+        val kutu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(alan, LinearLayout.LayoutParams(-1, -2)); addView(sifreAlan, LinearLayout.LayoutParams(-1, -2)) }
         android.app.AlertDialog.Builder(this)
             .setTitle("Yeni oda")
             .setMessage("Bu odaya sadece senin ürettiğin davet koduyla girilir. Oda seçili olunca davetler o odaya gider.")
@@ -1757,6 +1762,8 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Aç") { _, _ ->
                 val ad = Odalar.ekle(this, alan.text.toString())
                 if (ad == null) return@setPositiveButton uyar("Oda adı en az 2 harf olsun")
+                val sf = sifreAlan.text.toString().trim()
+                if (sf.isNotEmpty()) Odalar.sifreKoy(this, ad, Odalar.hash(ad, sf))
                 Odalar.sec(this, ad)
                 odaYazisiniYaz()
                 uyar("Oda hazır: $ad. Şimdi Çıkış yapıp yeniden bağlan, sonra Davet bölümünden kod üret")
@@ -1765,7 +1772,32 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private fun uyeOdaSec() {
+        val m = Odalar.uyeListe(this)
+        if (m.size < 2) return uyar("Başka odan yok. Yeni oda için davet kodunu yapıştır")
+        val adlar = m.keys.toList()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Hangi oda?")
+            .setItems(adlar.map { if (it == Jeton.ANA_ODA) "Ana oda" else it }.toTypedArray()) { _, i ->
+                val oda = adlar[i]
+                val oz = Odalar.sifre(this, oda)
+                val gec = {
+                    getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putString("davet", m[oda]).apply()
+                    Odalar.uygula(this, Giris.kayitli(this))
+                    uyar("$oda seçildi. Çıkış yapıp yeniden bağlan")
+                }
+                if (oz.isEmpty()) return@setItems gec()
+                val alan = EditText(this).apply { hint = "Oda şifresi"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+                android.app.AlertDialog.Builder(this).setTitle("$oda odası şifresi").setView(alan)
+                    .setPositiveButton("Gir") { _, _ -> if (Odalar.hash(oda, alan.text.toString()) == oz) gec() else uyar("Şifre yanlış") }
+                    .setNegativeButton("Vazgeç", null).show()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
     private fun odaSec() {
+        if (giris() is Giris.Uye) return uyeOdaSec()
         giris() as? Giris.Yonetici ?: return uyar("Önce yönetici girişi yap")
         val l = Odalar.liste(this)
         android.app.AlertDialog.Builder(this)
@@ -1865,6 +1897,9 @@ class MainActivity : ComponentActivity() {
                 uyar("Yönetici kodu alındı")
             }
             is Giris.Uye -> {
+                metin.split(Regex("\\s+")).firstOrNull { it.startsWith("DC2|") }?.split("|")?.getOrNull(3)?.let {
+                    Odalar.sifreKoy(this, Jeton.alan(g.jeton, "room")?.takeIf { r -> r.isNotEmpty() } ?: Jeton.ANA_ODA, it)
+                }
                 getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putString("davet", g.kod()).apply()
                 ad.setText(g.ad)
                 kaydet()
@@ -1880,7 +1915,8 @@ class MainActivity : ComponentActivity() {
         val kim = davetAd.deger()
         if (kim.isEmpty()) return uyar("Önce arkadaşının adını yaz")
         val yetkili = yetkiliSec.isChecked
-        val kod = g.davetUret(kim, yetkili)
+        val oz = Odalar.sifre(this, Odalar.aktif(this)).ifEmpty { null }
+        val kod = g.davetUret(kim, yetkili, oz)
         davetMesajlari = listOf(
             "Merhaba $kim! 🏍️ Daltoncycles programını indirmek için linke tıkla:\n$INDIRME\n\n" +
                 "Sonra aşağıdaki davet koduna uzun basıp kopyala. Nasıl yapılacağı videoda anlatılıyor.\n\n" +

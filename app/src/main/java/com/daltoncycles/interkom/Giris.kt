@@ -15,13 +15,13 @@ sealed class Giris {
         override val sunucu get() = ayar.sunucu
 
         /** Bir arkadas icin kisiye ozel davet kodu: 12 saat gecerli, tek kullanimlik. */
-        fun davetUret(ad: String, yetkili: Boolean = false, simdi: Long = System.currentTimeMillis() / 1000): String {
+        fun davetUret(ad: String, yetkili: Boolean = false, sifreOzeti: String? = null, simdi: Long = System.currentTimeMillis() / 1000): String {
             val kimlik = "u-" + UUID.randomUUID().toString().take(8)
             val jeton = Jeton.uret(
                 ayar.anahtar, ayar.gizli, kimlik, ad.trim(), simdi,
                 sure = DAVET_GECERLILIK, rol = if (yetkili) Jeton.YETKILI else "", davet = true,
             )
-            return "DC2|${ayar.sunucu}|$jeton"
+            return "DC2|${ayar.sunucu}|$jeton" + (sifreOzeti?.let { "|$it" } ?: "")
         }
 
         fun jeton(ad: String, kimlik: String, simdi: Long = System.currentTimeMillis() / 1000) =
@@ -47,7 +47,7 @@ sealed class Giris {
             Ayarlar.coz(metin)?.let { return if (gecerliSunucu(it.sunucu)) Yonetici(it) else null }
             val kod = metin.split(Regex("\\s+")).firstOrNull { it.startsWith("DC2|") } ?: return null
             val p = kod.split("|")
-            if (p.size != 3 || !gecerliSunucu(p[1]) || p[2].split(".").size != 3) return null
+            if (p.size !in 3..4 || !gecerliSunucu(p[1]) || p[2].split(".").size != 3) return null
             val uye = Uye(p[1], p[2])
             return if (uye.ad.isNotEmpty()) uye else null
         }

@@ -343,6 +343,7 @@ class SesServisi : Service() {
                 takasli = s.jeton
                 val yeniKod = Giris.Uye(g.sunucu, s.jeton).kod()
                 getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().putString("davet", yeniKod).apply()
+                Odalar.uyeKaydet(this, Jeton.alan(s.jeton, "room")?.takeIf { it.isNotEmpty() } ?: Jeton.ANA_ODA, yeniKod)
                 giris = Giris.Uye(g.sunucu, s.jeton)
                 Log.i("Daltoncycles", "davet kodu kullanıldı, kalıcı giriş alındı")
             }

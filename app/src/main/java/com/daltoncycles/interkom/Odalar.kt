@@ -39,4 +39,22 @@ object Odalar {
             null -> Jeton.ANA_ODA
         }
     }
+
+    // ---- Oda sifresi (telefonda kontrol edilir) ----
+    fun hash(oda: String, sifre: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("$oda:${sifre.trim()}".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(20)
+
+    fun sifreKoy(ctx: Context, oda: String, hash: String) = k(ctx).edit().putString("odaSifre_$oda", hash).apply()
+    fun sifre(ctx: Context, oda: String): String = k(ctx).getString("odaSifre_$oda", "").orEmpty()
+
+    // ---- Uyenin girdigi odalar: oda -> kalici kod ----
+    fun uyeKaydet(ctx: Context, oda: String, kod: String) {
+        val m = uyeListe(ctx).toMutableMap(); m[oda] = kod
+        k(ctx).edit().putString("uyeOdalar", m.entries.joinToString("\n") { it.key + "\t" + it.value }).apply()
+    }
+
+    fun uyeListe(ctx: Context): Map<String, String> =
+        k(ctx).getString("uyeOdalar", "").orEmpty().lines().filter { it.contains("\t") }
+            .associate { it.substringBefore("\t") to it.substringAfter("\t") }
 }
