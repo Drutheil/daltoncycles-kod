@@ -140,7 +140,7 @@ object AramaPenceresi {
                 val ben = KonumTakip.benim.value
                 val g = withContext(Dispatchers.IO) { GoogleYer.oneriler(a, q, ben, oturum) }
                 if (pencere?.isShowing != true) return@launch
-                if (g != null) {
+                if (g != null && g.isNotEmpty()) {
                     liste.removeAllViews()
                     if (g.isEmpty()) { liste.addView(yazi(a, "\"$q\" için sonuç yok", 14f, SOLUK).apply { setPadding(dp(a, 6), dp(a, 16), 0, 0) }); return@launch }
                     g.forEach { o ->
@@ -201,44 +201,62 @@ object AramaPenceresi {
     private var ara: (String, Boolean) -> Unit = { _, _ -> }
     private var kategori: (String, String) -> Unit = { _, _ -> }
 
-    /** Hedef secildi: rota olustur ve gruba gonder / Google Haritalar / kaydet. */
+    /** Hedef secildi: buyuk BASLA dugmesi + gruba gonder / Google Haritalar / kaydet. */
     fun hedefSecildi(a: Activity, kapsam: CoroutineScope, y: Yol.Yer2, bitti: () -> Unit) {
         sonaEkle(a, y)
         val d = SesServisi.durum.value
         val ben = KonumTakip.benim.value
-        val mesafe = ben?.let { Rota.mesafeMetni(Rota.mesafe(it, y.nokta)) + " uzakta" } ?: ""
-        val secenekler = mutableListOf<Pair<String, () -> Unit>>()
-        secenekler += "▶  Navigasyonu başlat" to {
+        val dd = a.resources.displayMetrics.density
+        val kok = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 16)) }
+        kok.addView(yazi(a, y.ad, 22f, BEYAZ, true))
+        val alt = listOfNotNull(ben?.let { Rota.mesafeMetni(Rota.mesafe(it, y.nokta)) + " uzakta" }, y.adres.ifBlank { null }).joinToString("\n")
+        if (alt.isNotBlank()) kok.addView(yazi(a, alt, 13f, SOLUK).apply { setPadding(0, dp(a, 4), 0, 0) })
+        var pencere: AlertDialog? = null
+        fun dugme(m: String, zemin: Int, renk: Int, etiket: String, buyuk: Boolean = false, tikla: () -> Unit) {
+            kok.addView(yazi(a, m, if (buyuk) 20f else 15f, renk, true).apply {
+                tag = etiket
+                gravity = Gravity.CENTER
+                setPadding(dp(a, 12), dp(a, if (buyuk) 18 else 13), dp(a, 12), dp(a, if (buyuk) 18 else 13))
+                background = kutu(zemin, 16 * dd)
+                setOnClickListener { pencere?.dismiss(); tikla() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(a, if (buyuk) 18 else 8) })
+        }
+        dugme("▶  BAŞLA", SARI, KOYU, "navBasla", buyuk = true) {
             Toast.makeText(a, "Rota hesaplanıyor…", Toast.LENGTH_SHORT).show()
             Navigasyon.baslat(a, y.nokta, y.ad)
         }
-        if (d.bagli && d.yonetebilir) secenekler += "🗺  Rota oluştur ve gruba gönder" to {
+        if (d.bagli && d.yonetebilir) dugme("🗺  Gruba rota olarak gönder", YUZEY, BEYAZ, "grubaGonder") {
             if (ben == null) Toast.makeText(a, "Konumun henüz bulunamadı, biraz bekle", Toast.LENGTH_LONG).show()
             else kapsam.launch {
                 Toast.makeText(a, "Rota hazırlanıyor…", Toast.LENGTH_SHORT).show()
                 val h = withContext(Dispatchers.IO) {
                     val duraklar = listOf(ben, y.nokta)
                     val yol = Yol.yolCiz(duraklar)
-                    val r = RotaBilgisi(y.ad, duraklar, listOf("Konumum", y.ad), Rota.sadelestir(yol ?: duraklar), "", "", System.currentTimeMillis())
-                    RotaIsleri.gonder(a, r)
+                    RotaIsleri.gonder(a, RotaBilgisi(y.ad, duraklar, listOf("Konumum", y.ad), Rota.sadelestir(yol ?: duraklar), "", "", System.currentTimeMillis()))
                 }
                 Toast.makeText(a, if (h == null) "Rota herkese gönderildi" else "Olmadı: $h", Toast.LENGTH_LONG).show()
                 bitti()
             }
         }
-        secenekler += "🧭  Google Haritalar ile git" to {
-            val i = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${y.nokta.lat},${y.nokta.lon}&mode=l"))
-            try { a.startActivity(i) } catch (e: Exception) { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${y.nokta.lat},${y.nokta.lon}?q=${y.nokta.lat},${y.nokta.lon}"))) }
+        dugme("🧭  Google Haritalar ile aç", YUZEY, BEYAZ, "googleAc") {
+            try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${y.nokta.lat},${y.nokta.lon}&mode=d"))) }
+            catch (e: Exception) { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${y.nokta.lat},${y.nokta.lon}?q=${y.nokta.lat},${y.nokta.lon}"))) }
         }
-        secenekler += "🏠  Ev olarak kaydet" to { k(a).edit().putString("yer_ev", yaz(y)).apply(); bitti() }
-        secenekler += "💼  İş olarak kaydet" to { k(a).edit().putString("yer_is", yaz(y)).apply(); bitti() }
-        if (!(d.bagli && d.yonetebilir)) secenekler += "ℹ  Rotayı sadece yönetici ya da yetkili gönderebilir" to {}
-        AlertDialog.Builder(a)
-            .setTitle(y.ad)
-            .setMessage(listOf(mesafe, y.adres).filter { it.isNotBlank() }.joinToString("\n"))
-            .setItems(secenekler.map { it.first }.toTypedArray()) { _, i -> secenekler[i].second() }
-            .setNegativeButton("Kapat", null)
-            .setOnDismissListener { bitti() }
-            .show()
+        val satir = LinearLayout(a)
+        fun kucuk(m: String, anahtar: String) = yazi(a, m, 14f, BEYAZ, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(a, 12), 0, dp(a, 12)); background = kutu(YUZEY, 16 * dd)
+            setOnClickListener {
+                k(a).edit().putString("yer_$anahtar", yaz(y)).apply()
+                Toast.makeText(a, if (anahtar == "ev") "Ev kaydedildi" else "İş kaydedildi", Toast.LENGTH_SHORT).show()
+                pencere?.dismiss()
+            }
+        }
+        satir.addView(kucuk("🏠  Ev yap", "ev"), LinearLayout.LayoutParams(0, -2, 1f))
+        satir.addView(kucuk("💼  İş yap", "is"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(a, 8) })
+        kok.addView(satir, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(a, 8) })
+        pencere = AlertDialog.Builder(a).setView(kok).create()
+        pencere.setOnShowListener { pencere?.window?.setBackgroundDrawable(kutu(ZEMIN, 24 * dd)) }
+        pencere.setOnDismissListener { bitti() }
+        pencere.show()
     }
 }
