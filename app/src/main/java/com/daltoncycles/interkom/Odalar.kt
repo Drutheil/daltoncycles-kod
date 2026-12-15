@@ -31,13 +31,23 @@ object Odalar {
         Jeton.ODA = ad
     }
 
-    /** Girise gore kullanilacak odayi ayarlar (yonetici: sectigi, uye: jetonundaki). */
+    /** Herkes icin: secili oda (Geyik odasi ya da bir rota odasi). */
     fun uygula(ctx: Context, g: Giris?) {
-        Jeton.ODA = when (g) {
-            is Giris.Uye -> Jeton.alan(g.jeton, "room")?.takeIf { it.isNotEmpty() } ?: Jeton.ANA_ODA
-            is Giris.Yonetici -> aktif(ctx)
-            null -> Jeton.ANA_ODA
-        }
+        val a = aktif(ctx)
+        Jeton.ODA = if (a == Jeton.ANA_ODA || a.startsWith("rota-")) a else Jeton.ANA_ODA
+    }
+
+    fun rotadaMi() = Jeton.ODA.startsWith("rota-")
+
+    /** Rotanin ses odasi adi: rota-<ad>-<zaman> (sunucu: ^rota-[a-z0-9-]{1,40}$) */
+    fun rotaOdasi(r: RotaBilgisi): String {
+        val ad = temizle(r.ad).take(20).trim('-').ifEmpty { "yol" }
+        return "rota-$ad-${(r.zaman / 1000) % 1_000_000}"
+    }
+
+    fun gec(ctx: Context, oda: String) {
+        k(ctx).edit().putString(AKTIF, oda).apply()
+        Jeton.ODA = oda
     }
 
     // ---- Oda sifresi (telefonda kontrol edilir) ----

@@ -37,4 +37,21 @@ object DavetTakas {
             Sonuc(null, "Sunucuya ulaşılamadı, internetini kontrol et")
         }
     }
+
+    /** Kalici uye jetonunu ayni kisi icin baska odanin jetonuyla degistirir (sunucu /oda). */
+    fun odaJetonu(taban: String?, jeton: String, oda: String): String? {
+        if (taban == null) return null
+        return try {
+            val c = URL("$taban/oda").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.connectTimeout = 10_000; c.readTimeout = 10_000; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(org.json.JSONObject().put("jeton", jeton).put("oda", oda).toString().toByteArray()) }
+            val kod = c.responseCode
+            val m = (if (kod in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+            c.disconnect()
+            if (kod in 200..299) org.json.JSONObject(m).optString("jeton").ifEmpty { null } else null
+        } catch (e: Exception) {
+            null
+        }
+    }
 }

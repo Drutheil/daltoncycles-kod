@@ -419,7 +419,22 @@ class SesServisi : Service() {
                 try {
                     val jeton = when (g) {
                         is Giris.Yonetici -> g.jeton(ad, kimlik)
-                        is Giris.Uye -> takasli ?: g.jeton
+                        is Giris.Uye -> {
+                            val temel = takasli ?: g.jeton
+                            if ((Jeton.alan(temel, "room") ?: "") == Jeton.ODA) temel
+                            else {
+                                // Baska odaya (rota odasi ya da Geyik) gecis: sunucudan ayni kisi icin o odanin jetonu
+                                val taban = Aile.taban(adres)
+                                withContext(Dispatchers.IO) { DavetTakas.odaJetonu(taban, temel, Jeton.ODA) } ?: run {
+                                    Log.w("Daltoncycles", "oda jetonu alinamadi: ${Jeton.ODA}")
+                                    if (Jeton.ODA != Jeton.ANA_ODA) {
+                                        Odalar.gec(applicationContext, Jeton.ANA_ODA)
+                                        durum.value = durum.value.copy(mesaj = "Rota odasına girilemedi, Geyik odasına bağlanılıyor")
+                                        withContext(Dispatchers.IO) { DavetTakas.odaJetonu(taban, temel, Jeton.ANA_ODA) } ?: temel
+                                    } else temel
+                                }
+                            }
+                        }
                     }
                     // Takilan baglanti denemesi sonsuza kadar beklemesin.
                     withTimeoutOrNull(20_000) { yeni.connect(adres, jeton, baglantiAyari()); true } ?: throw Exception("baglanti zaman asimi")
@@ -481,6 +496,13 @@ class SesServisi : Service() {
         val guclu = applicationContext.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(GUCLU_FILTRE, true)
         return LiveKit.create(
             applicationContext,
+            // Ses kalitesi: 48 kbps Opus (varsayilandan yuksek), RED: kayip pakette yedek gonderim (cizirti azalir),
+            // DTX: susarken neredeyse veri harcamaz
+            options = io.livekit.android.RoomOptions(
+                audioTrackPublishDefaults = io.livekit.android.room.track.AudioTrackPublishDefaults(
+                    audioBitrate = 48_000, dtx = true, red = true,
+                ),
+            ),
             overrides = io.livekit.android.LiveKitOverrides(
                 audioOptions = io.livekit.android.AudioOptions(
                     javaAudioDeviceModuleCustomizer = { b ->
@@ -500,7 +522,7 @@ class SesServisi : Service() {
      */
     private fun baglantiAyari() = io.livekit.android.ConnectOptions(
         rtcConfig = livekit.org.webrtc.PeerConnection.RTCConfiguration(emptyList()).apply {
-            audioJitterBufferMaxPackets = 25
+            audioJitterBufferMaxPackets = 50 // ~1 sn: dalgali mobil internette ses kesilip cizirdamasin
             audioJitterBufferFastAccelerate = true
         },
     )
@@ -551,9 +573,18 @@ class SesServisi : Service() {
         val sesDegisti = o.sesler != odaBilgisi.value.sesler
         odaBilgisi.value = o
         if (sesDegisti) kapsam.launch { delay(1500); eksikSesleriIste() }
-        val r = o.rota
+        // Rota odasinda oda bilgisi henuz bossa elimizdeki rotayi koru
+        val r = o.rota ?: if (Odalar.rotadaMi() && !o.yasakVar) rota.value else null
+        val onceki = rota.value
         rota.value = r
         val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        if (r != null && !Odalar.rotadaMi() && r.zaman != onceki?.zaman && r.zaman > 0 &&
+            k.getLong("rotaBildirildi", 0L) != r.zaman && r.liderAd != benimAdim &&
+            System.currentTimeMillis() - r.zaman < 12 * 3600_000L
+        ) {
+            k.edit().putLong("rotaBildirildi", r.zaman).apply()
+            rotaBildir(r)
+        }
         if (r == null && o.yasakVar) {
             // Rota bilerek bitirildi: oda bosalinca geri yuklenmesin
             k.edit().remove(SON_ROTA).apply()
@@ -567,6 +598,32 @@ class SesServisi : Service() {
             k.edit().putString(SON_YASAK, org.json.JSONObject(o.yasak).toString()).apply()
         }
         yasakKontrol(o)
+    }
+
+    /** Geyik odasindayken yeni rota paylasildi: herkese "Surucu/Yolcu olarak katil" bildirimi. */
+    private fun rotaBildir(r: RotaBilgisi) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel("rota") == null) {
+            nm.createNotificationChannel(NotificationChannel("rota", "Rota davetleri", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val oda = Odalar.rotaOdasi(r)
+        fun niyet(yolcu: Boolean, no: Int) = PendingIntent.getActivity(
+            this, no,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("rotaOdasi", oda).putExtra("rotaYolcu", yolcu),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        fun eylem(m: String, pi: PendingIntent) = Notification.Action.Builder(null as android.graphics.drawable.Icon?, m, pi).build()
+        val n = Notification.Builder(this, "rota")
+            .setSmallIcon(R.drawable.ikon)
+            .setContentTitle("${r.liderAd.ifBlank { "Yönetici" }} rota paylaştı: ${r.ad}")
+            .setContentText("${Rota.mesafeMetni(r.uzunluk)} · Katılınca rotanın ses odasına geçersin")
+            .setAutoCancel(true)
+            .setContentIntent(niyet(false, 61))
+            .addAction(eylem("🏍 Sürücü olarak katıl", niyet(false, 62)))
+            .addAction(eylem("👤 Yolcu olarak katıl", niyet(true, 63)))
+            .build()
+        try { nm.notify(60, n) } catch (e: SecurityException) { }
     }
 
     /** Yonetici/yetkili telefonu: odada yasakli biri varsa cikarir (en fazla 3 sn'de bir dener). */
@@ -970,7 +1027,7 @@ class SesServisi : Service() {
      * ve her saniye guncellenen bildirimleri cogu zaman saate aktarmaz; bu normal mesaj gibi gider.
      */
     private fun saatKaza(baslik: String, metin: String, iyiyim: Boolean, no: Int = SAAT_BILDIRIM_NO + 1) {
-        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, true)) return
+        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, false) || true) return // saat bildirimi kaldirildi
         val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         saatKanali(y)
         val b = androidx.core.app.NotificationCompat.Builder(this, "uyari")
@@ -1001,7 +1058,7 @@ class SesServisi : Service() {
     }
 
     private fun saatBildirim(baslik: String, metin: String) {
-        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, true)) return
+        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SAAT_BILDIRIM, false) || true) return // saat bildirimi kaldirildi
         val y = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         y.createNotificationChannel(
             NotificationChannel("uyari", "Grup uyarıları (akıllı saat)", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -1245,7 +1302,7 @@ class SesServisi : Service() {
         smsGitti = teller.map { smsGonder(it, KazaMesaji.sms(ad, n, kayitLink)) }.any { it }
         if (taban != null) kapsam.launch { kazaKaydiAl(taban, kayitId) }
         // Ilk acil kisiyi ara (SMS'ler gitsin diye birkac saniye sonra)
-        val aransin = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(KAZA_ARA, true)
+        val aransin = false // kaza aramasi kaldirildi (Play surumunde SMS yok)
         if (teller.isNotEmpty() && aransin) {
             kapsam.launch {
                 delay(aramaGecikmeMs)

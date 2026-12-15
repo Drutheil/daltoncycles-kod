@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sosDugme: TextView
     private lateinit var kisiCip: TextView
     private lateinit var rotaOlusturDugme: TextView
+    private lateinit var odaCip: TextView
     private lateinit var navKart: LinearLayout
     private lateinit var navOk: TextView
     private lateinit var navMesafe: TextView
@@ -189,6 +190,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Odalar.uygula(this, Giris.kayitli(this))
+        window.decorView.post { rotaDaveti(intent) }
         window.statusBarColor = ZEMIN
         window.navigationBarColor = ZEMIN
 
@@ -432,6 +434,11 @@ class MainActivity : ComponentActivity() {
         cipSatir.addView(kisiCip, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         aileDugme = cip("👪  Aile", "aileDugme") { aileBasildi() }
         cipSatir.addView(aileDugme, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
+        odaCip = cip("🎧  Rota odasına katıl", "odaCip") {
+            val r = SesServisi.rota.value
+            if (Odalar.rotadaMi()) odayaGec(Jeton.ANA_ODA, null) else if (r != null) odayaGec(Odalar.rotaOdasi(r), null)
+        }.apply { visibility = View.GONE }
+        cipSatir.addView(odaCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
         cipSatir.addView(cip("⏻  Kapat", "cikis") { cikisBasildi() }, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         panel.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cipSatir) }, olcu(DOLU, SAR, ust = 12))
 
@@ -679,7 +686,7 @@ class MainActivity : ComponentActivity() {
         addView(satir, olcu(DOLU, SAR, ust = 8))
         // Harita
         val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
-        addView(etiket("HARİTA"), olcu(DOLU, SAR, ust = 22))
+        addView(etiket("SÜRÜŞ VE HARİTA"), olcu(DOLU, SAR, ust = 22))
         addView(anahtarSatiri("Yolcuyum", "Konumum paylaşılmasın, haritada görünmeyeyim", "yolcu",
             k.getBoolean(SesServisi.YOLCU, false)) { a ->
             k.edit().putBoolean(SesServisi.YOLCU, a).apply()
@@ -720,6 +727,46 @@ class MainActivity : ComponentActivity() {
         hizYaz(k.getInt(SesServisi.HIZ_SES_EN, 20))
         hizKutu.addView(hizYazi, olcu(DOLU, SAR, ust = 2))
         addView(hizKutu)
+
+        // Gurultu
+        addView(etiket("GÜRÜLTÜ VE MİKROFON"), olcu(DOLU, SAR, ust = 22))
+        addView(anahtarSatiri("Güçlü gürültü filtresi", "Motor uğultusunu ve rüzgarı keser. Açıp kapatınca uygulamayı yeniden aç.", "gucluFiltre",
+            k.getBoolean(SesServisi.GUCLU_FILTRE, true)) { a ->
+            k.edit().putBoolean(SesServisi.GUCLU_FILTRE, a).apply()
+            SesServisi.gurultuAyarla(this@MainActivity)
+        }, olcu(DOLU, SAR, ust = 8))
+        konusuncaSec = anahtarSatiri("Konuşunca ilet", "Sen konuşmazken mikrofonun sesi kimseye gitmez", "konusunca",
+            k.getBoolean(SesServisi.KONUSUNCA_ILET, false)) { a ->
+            k.edit().putBoolean(SesServisi.KONUSUNCA_ILET, a).apply()
+            SesServisi.gurultuAyarla(this@MainActivity)
+            hassasiyetKutusu.visibility = if (a) View.VISIBLE else View.GONE
+        }.let { satir -> addView(satir, olcu(DOLU, SAR, ust = 12)); satir.findViewWithTag("konusunca") }
+        hassasiyetKutusu = dikey().apply { visibility = if (k.getBoolean(SesServisi.KONUSUNCA_ILET, false)) View.VISIBLE else View.GONE }
+        val hs = LinearLayout(context)
+        hs.addView(yazi("Gürültülü yol", 12f, SOLUK), LinearLayout.LayoutParams(0, SAR, 1f))
+        hs.addView(yazi("Sessiz yol", 12f, SOLUK))
+        hassasiyetKutusu.addView(hs, olcu(DOLU, SAR, ust = 10))
+        hassasiyetCubuk = android.widget.SeekBar(context).apply {
+            tag = "hassasiyet"
+            max = 100
+            progress = k.getInt(SesServisi.HASSASIYET, 50)
+            progressTintList = ColorStateList.valueOf(SARI)
+            thumbTintList = ColorStateList.valueOf(SARI)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar?, d: Int, kullanici: Boolean) {
+                    k.edit().putInt(SesServisi.HASSASIYET, d).apply()
+                    SesServisi.gurultuAyarla(this@MainActivity)
+                }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar?) {}
+            })
+        }
+        hassasiyetKutusu.addView(hassasiyetCubuk, olcu(DOLU, SAR, ust = 2))
+        olcer = Olcer(context)
+        hassasiyetKutusu.addView(olcer, olcu(DOLU, dp(14), ust = 6))
+        olcerYazi = yazi("Ayarlamak için bağlan ve normal sesle konuş", 12f, SOLUK).apply { tag = "olcerYazi" }
+        hassasiyetKutusu.addView(olcerYazi, olcu(DOLU, SAR, ust = 6))
+        addView(hassasiyetKutusu)
 
         // Yol uyarilari
         addView(etiket("YOL UYARILARI"), olcu(DOLU, SAR, ust = 22))
@@ -763,10 +810,6 @@ class MainActivity : ComponentActivity() {
         owmD = dugme(owmYazi(), YUZEY, BEYAZ, 14f) { owmSor(owmD) }.apply { tag = "owmDugme" }
         addView(owmD, olcu(DOLU, SAR, ust = 8))
 
-        // Akilli saat
-        addView(etiket("AKILLI SAAT"), olcu(DOLU, SAR, ust = 22))
-        addView(anahtarSatiri("Saate bildir", "Hızlı mesajlar, geride kalan ve kaza uyarıları saatte titreşimle görünür. Saatin müzik kontrolü: oynat/duraklat mikrofon, ileri/geri hızlı mesaj seç/gönder.",
-            "saatBildirim", k.getBoolean(SesServisi.SAAT_BILDIRIM, true)) { a -> k.edit().putBoolean(SesServisi.SAAT_BILDIRIM, a).apply() }, olcu(DOLU, SAR, ust = 8))
 
         // Kaza uyarisi
         addView(etiket("KAZA UYARISI"), olcu(DOLU, SAR, ust = 22))
@@ -774,49 +817,6 @@ class MainActivity : ComponentActivity() {
             "kazaAcik", k.getBoolean(SesServisi.KAZA_ACIK, true)) { a ->
             k.edit().putBoolean(SesServisi.KAZA_ACIK, a).apply()
         }, olcu(DOLU, SAR, ust = 8))
-        addView(yazi("Kaza olunca bu 3 numaraya aynı anda konum ve ses kaydı linkiyle SMS gider, ardından ilk numara aranır.", 13f, SOLUK), olcu(DOLU, SAR, ust = 12))
-        val telAlanlari = listOf(SesServisi.ACIL_TELEFON, SesServisi.ACIL_TELEFON2, SesServisi.ACIL_TELEFON3).mapIndexed { i, anahtar ->
-            android.widget.EditText(context).apply {
-                tag = "acilTel${i + 1}"
-                hint = "${i + 1}. telefon (örnek: 0532 123 45 67)"
-                inputType = InputType.TYPE_CLASS_PHONE
-                setText(k.getString(anahtar, ""))
-                setTextColor(BEYAZ)
-                setHintTextColor(SOLUK)
-                textSize = 15f
-                background = kutu(YUZEY2, 14)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }.also { addView(it, olcu(DOLU, SAR, ust = if (i == 0) 8 else 6)) }
-        }
-        val telSatir = LinearLayout(context)
-        telSatir.addView(dugme("💾  Kaydet", SARI, KOYU, 15f) {
-            val e = k.edit()
-            listOf(SesServisi.ACIL_TELEFON, SesServisi.ACIL_TELEFON2, SesServisi.ACIL_TELEFON3).forEachIndexed { i, a ->
-                e.putString(a, KazaMesaji.numara(telAlanlari[i].text.toString()).orEmpty())
-            }
-            e.apply()
-            val n = telefonlar().size
-            uyar(if (n == 0) "Telefonlar silindi" else "$n telefon kaydedildi")
-            if (n > 0) acilIzinleriIste()
-        }.apply { tag = "acilKaydet" }, LinearLayout.LayoutParams(0, dp(46), 1f))
-        telSatir.addView(dugme("📨  Deneme SMS'i", YUZEY2, BEYAZ, 14f) { denemeSms() }.apply { tag = "acilDeneme" },
-            LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(8) })
-        addView(telSatir, olcu(DOLU, SAR, ust = 10))
-        addView(dugme("🧪  Kaza provası yap", YUZEY2, BEYAZ, 15f) { kazaProvasi() }.apply { tag = "kazaProva" }, olcu(DOLU, dp(46), ust = 8))
-        lateinit var denemeD: TextView
-        denemeD = dugme("🏍  Rota denemesi (sahte motorlar)", YUZEY2, BEYAZ, 15f) {
-            if (RotaDeneme.calisiyor.value) { RotaDeneme.dur(); denemeD.text = "🏍  Rota denemesi (sahte motorlar)" }
-            else {
-                RotaDeneme.baslat(lifecycleScope)
-                denemeD.text = "⏹  Rota denemesini durdur"
-                sayfaKapat()
-                uyar("4 dakika boyunca haritada sahte motorlar sürecek. Sadece sende, gruba bir şey gitmez.")
-            }
-        }.apply { tag = "rotaDeneme" }
-        addView(denemeD, olcu(DOLU, dp(46), ust = 8))
-        addView(yazi("Geri sayımı, anonsu ve iptal tuşunu dener. Kimseye SMS, arama ya da grup mesajı gitmez.", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
-        addView(anahtarSatiri("İlk numarayı otomatik ara", "SMS'ler gittikten birkaç saniye sonra 1. telefonu arar. İnterkom bağlıysa konuşma kaskına gelir.",
-            "kazaAra", k.getBoolean(SesServisi.KAZA_ARA, true)) { a -> k.edit().putBoolean(SesServisi.KAZA_ARA, a).apply() }, olcu(DOLU, SAR, ust = 12))
         val hizYazi2 = yazi("", 13f, BEYAZ)
         fun hizYaz2(v: Int) { hizYazi2.text = "Kaza uyarısı en az $v km/s hızdan sonra çalışsın" }
         addView(hizYazi2, olcu(DOLU, SAR, ust = 14))
@@ -838,46 +838,6 @@ class MainActivity : ComponentActivity() {
         hizYaz2(k.getInt(SesServisi.KAZA_HIZ, 40))
         addView(yazi("Darbeden önceki 10 saniyede bu hıza çıkılmamışsa (park, itme, telefon düşmesi) uyarı çalışmaz.", 12f, SOLUK), olcu(DOLU, SAR, ust = 2))
 
-        // Gurultu
-        addView(etiket("GÜRÜLTÜ"), olcu(DOLU, SAR, ust = 22))
-        addView(anahtarSatiri("Güçlü gürültü filtresi", "Motor uğultusunu ve rüzgarı keser. Açıp kapatınca uygulamayı yeniden aç.", "gucluFiltre",
-            k.getBoolean(SesServisi.GUCLU_FILTRE, true)) { a ->
-            k.edit().putBoolean(SesServisi.GUCLU_FILTRE, a).apply()
-            SesServisi.gurultuAyarla(this@MainActivity)
-        }, olcu(DOLU, SAR, ust = 8))
-        konusuncaSec = anahtarSatiri("Konuşunca ilet", "Sen konuşmazken mikrofonun sesi kimseye gitmez", "konusunca",
-            k.getBoolean(SesServisi.KONUSUNCA_ILET, false)) { a ->
-            k.edit().putBoolean(SesServisi.KONUSUNCA_ILET, a).apply()
-            SesServisi.gurultuAyarla(this@MainActivity)
-            hassasiyetKutusu.visibility = if (a) View.VISIBLE else View.GONE
-        }.let { satir -> addView(satir, olcu(DOLU, SAR, ust = 12)); satir.findViewWithTag("konusunca") }
-        hassasiyetKutusu = dikey().apply { visibility = if (k.getBoolean(SesServisi.KONUSUNCA_ILET, false)) View.VISIBLE else View.GONE }
-        val hs = LinearLayout(context)
-        hs.addView(yazi("Gürültülü yol", 12f, SOLUK), LinearLayout.LayoutParams(0, SAR, 1f))
-        hs.addView(yazi("Sessiz yol", 12f, SOLUK))
-        hassasiyetKutusu.addView(hs, olcu(DOLU, SAR, ust = 10))
-        hassasiyetCubuk = android.widget.SeekBar(context).apply {
-            tag = "hassasiyet"
-            max = 100
-            progress = k.getInt(SesServisi.HASSASIYET, 50)
-            progressTintList = ColorStateList.valueOf(SARI)
-            thumbTintList = ColorStateList.valueOf(SARI)
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(b: android.widget.SeekBar?, d: Int, kullanici: Boolean) {
-                    k.edit().putInt(SesServisi.HASSASIYET, d).apply()
-                    SesServisi.gurultuAyarla(this@MainActivity)
-                }
-                override fun onStartTrackingTouch(b: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(b: android.widget.SeekBar?) {}
-            })
-        }
-        hassasiyetKutusu.addView(hassasiyetCubuk, olcu(DOLU, SAR, ust = 2))
-        olcer = Olcer(context)
-        hassasiyetKutusu.addView(olcer, olcu(DOLU, dp(14), ust = 6))
-        olcerYazi = yazi("Ayarlamak için bağlan ve normal sesle konuş", 12f, SOLUK).apply { tag = "olcerYazi" }
-        hassasiyetKutusu.addView(olcerYazi, olcu(DOLU, SAR, ust = 6))
-        addView(hassasiyetKutusu)
-
         // Olay sesleri
         // Sesleri sadece yonetici ozellestirir; odadaki herkes onun seslerini duyar
         sesBolumu = dikey().apply { tag = "sesBolumu" }
@@ -886,8 +846,6 @@ class MainActivity : ComponentActivity() {
         sesListe = dikey()
         sesBolumu.addView(sesListe)
         addView(sesBolumu)
-        uyeOdaDugme = dugme("🚪  Oda seç", YUZEY2, BEYAZ, 14f) { uyeOdaSec() }.apply { tag = "uyeOdaSec"; visibility = View.GONE }
-        addView(uyeOdaDugme, olcu(DOLU, dp(46), ust = 14))
         sesleriGoster()
 
         // Yonetici girisi (davetle katilan uyelerde hic gorunmez)
@@ -913,17 +871,6 @@ class MainActivity : ComponentActivity() {
             olcu(DOLU, dp(46), ust = 12),
         )
         oturumKutusu.addView(yazi("Odadaki herkes çıkar, oda temiz başlar. Davetler geçerli kalır.", 12f, SOLUK), olcu(DOLU, SAR, ust = 6))
-        odaYazisi = yazi("", 14f, SARI)
-        oturumKutusu.addView(odaYazisi, olcu(DOLU, SAR, ust = 16))
-        oturumKutusu.addView(
-            dugme("➕  Yeni oda aç", SARI_SOLUK, SARI, 15f) { yeniOdaSor() }.apply { tag = "yeniOda" },
-            olcu(DOLU, dp(46), ust = 8),
-        )
-        oturumKutusu.addView(
-            dugme("🚪  Oda seç", YUZEY2, BEYAZ, 14f) { odaSec() }.apply { tag = "odaSec" },
-            olcu(DOLU, dp(46), ust = 8),
-        )
-        odaYazisiniYaz()
         asistanDugme = dugme("🤖  Asistanı çağır", SARI_SOLUK, SARI, 15f) { asistanBasildi() }.apply { tag = "asistan" }
         oturumKutusu.addView(asistanDugme, olcu(DOLU, dp(46), ust = 18))
         oturumKutusu.addView(
@@ -962,7 +909,14 @@ class MainActivity : ComponentActivity() {
         }
         oturumKutusu.addView(gelismisAc)
         oturumKutusu.addView(gelismis, olcu(DOLU, SAR))
-        addView(yazi("Developed by Mustafa Emre KARTAL", 11f, SOLUK).apply { gravity = Gravity.CENTER; alpha = 0.7f }, olcu(DOLU, SAR, ust = 24))
+        addView(dugme("💾  Değişiklikleri kaydet", SARI, KOYU, 16f) {
+            kaydet()
+            currentFocus?.let { v -> (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0) }
+            uyar("Ayarlar kaydedildi")
+            sayfaKapat()
+            goster(SesServisi.durum.value)
+        }.apply { tag = "ayarKaydet" }, olcu(DOLU, dp(52), ust = 26))
+        addView(yazi("Developed by Mustafa Emre KARTAL", 11f, SOLUK).apply { gravity = Gravity.CENTER; alpha = 0.7f }, olcu(DOLU, SAR, ust = 18))
     }
 
     private fun anahtarSatiri(baslik: String, alt: String, etiketi: String, acik: Boolean, degisti: (Boolean) -> Unit): LinearLayout {
@@ -1634,7 +1588,6 @@ class MainActivity : ComponentActivity() {
         molaDugme.visibility = if (d.bagli) View.VISIBLE else View.GONE
         gerideKutu.visibility = if (d.bagli && d.yonetebilir) View.VISIBLE else View.GONE
         sesBolumu.visibility = if (Giris.kayitli(this) is Giris.Uye) View.GONE else View.VISIBLE
-        uyeOdaDugme.visibility = if (Giris.kayitli(this) is Giris.Uye && Odalar.uyeListe(this).size >= 2) View.VISIBLE else View.GONE
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
@@ -1670,6 +1623,10 @@ class MainActivity : ComponentActivity() {
         sagKatman.visibility = if (haritada) View.VISIBLE else View.GONE
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
         kisiCip.visibility = if (d.acik) View.VISIBLE else View.GONE
+        val rotaVar = SesServisi.rota.value != null
+        odaCip.visibility = if (d.acik && (Odalar.rotadaMi() || rotaVar)) View.VISIBLE else View.GONE
+        if (Odalar.rotadaMi()) { odaCip.text = "🏠  Geyik odasına dön"; odaCip.background = basilir(kutu(YUZEY2, 99)); odaCip.setTextColor(BEYAZ) }
+        else { odaCip.text = "🎧  Rota odasına katıl"; odaCip.background = basilir(kutu(SARI, 99)); odaCip.setTextColor(KOYU) }
         rotaOlusturDugme.visibility = if (d.bagli && d.yonetebilir && SesServisi.rota.value == null) View.VISIBLE else View.GONE
         kisayolSatiri.visibility = View.GONE
 
@@ -1700,7 +1657,7 @@ class MainActivity : ComponentActivity() {
                 else -> SOLUK
             },
         )
-        val odaAdi = SesServisi.rota.value?.let { "ROTA · ${it.ad}" } ?: if (Jeton.ODA == Jeton.ANA_ODA) "GEYİK ODASI" else Jeton.ODA
+        val odaAdi = if (Odalar.rotadaMi()) "ROTA ODASI · " + (SesServisi.rota.value?.ad ?: "") else "GEYİK ODASI"
         hat.text = (odaAdi + (if (d.bagli) "  ● CANLI" else "") + (if (yolcu) "  · YOLCU" else "  · SÜRÜCÜ")).uppercase(java.util.Locale("tr"))
         hat.setTextColor(if (d.bagli) SARI else SOLUK)
 
@@ -2004,8 +1961,7 @@ class MainActivity : ComponentActivity() {
         val kim = davetAd.deger()
         if (kim.isEmpty()) return uyar("Önce arkadaşının adını yaz")
         val yetkili = yetkiliSec.isChecked
-        val oz = Odalar.sifre(this, Odalar.aktif(this)).ifEmpty { null }
-        val kod = g.davetUret(kim, yetkili, oz)
+        val kod = g.davetUret(kim, yetkili, null)
         davetMesajlari = listOf(
             "Merhaba $kim! 🏍️ Daltoncycles programını indirmek için linke tıkla:\n$INDIRME\n\n" +
                 "Sonra aşağıdaki davet koduna uzun basıp kopyala. Nasıl yapılacağı videoda anlatılıyor.\n\n" +
@@ -2104,6 +2060,28 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sekmeAc(intent.getStringExtra("sekme"))
+        rotaDaveti(intent)
+    }
+
+    /** Bildirimden "Surucu/Yolcu olarak katil" geldiyse rota odasina gec. */
+    private fun rotaDaveti(i: Intent?) {
+        val oda = i?.getStringExtra("rotaOdasi") ?: return
+        i.removeExtra("rotaOdasi")
+        getSystemService(android.app.NotificationManager::class.java).cancel(60)
+        odayaGec(oda, i.getBooleanExtra("rotaYolcu", false))
+    }
+
+    /** Geyik odasi ile rota odasi arasinda gecis. yolcu null ise surucu/yolcu sorulur. */
+    private fun odayaGec(oda: String, yolcu: Boolean?) {
+        if (yolcu != null) getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putBoolean(SesServisi.YOLCU, yolcu).apply()
+        Odalar.gec(this, oda)
+        uyar(if (oda == Jeton.ANA_ODA) "Geyik odasına geçiliyor…" else "Rota odasına geçiliyor…")
+        val bagliydi = SesServisi.durum.value.acik
+        if (bagliydi) komut(SesServisi.AYRIL)
+        window.decorView.postDelayed({
+            rolSecildi = yolcu != null || oda == Jeton.ANA_ODA
+            baglanBasildi()
+        }, if (bagliydi) 1800L else 0L)
     }
 
     private fun sekmeAc(s: String?) {
@@ -2376,6 +2354,14 @@ class MainActivity : ComponentActivity() {
                 sonuc.yolaOturdu -> "Rota herkese gönderildi"
                 else -> "Rota gönderildi (yol bulunamadı, duraklar düz çizgiyle birleşti)"
             })
+            if (hata == null && !Odalar.rotadaMi()) {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Rota odasına geçelim mi?")
+                    .setMessage("Gruba \"Katıl\" bildirimi gitti. Sen de rotanın ses odasına geç, katılanlarla orada konuş.")
+                    .setPositiveButton("Geç") { _, _ -> odayaGec(Odalar.rotaOdasi(r), null) }
+                    .setNegativeButton("Geyik'te kal", null)
+                    .show()
+            }
         }
     }
 
