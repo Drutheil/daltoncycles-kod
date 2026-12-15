@@ -55,6 +55,25 @@ object Yol {
         null
     }
 
+    data class Yer2(val ad: String, val adres: String, val nokta: Nokta)
+
+    /** Yer arama: birden cok sonuc, konuma yakin olanlar once. sinirli=true ise sadece cevrede arar. */
+    fun yerAra(q: String, yakin: Nokta?, sinirli: Boolean = false, adet: Int = 8): List<Yer2> = try {
+        var adres = "https://nominatim.openstreetmap.org/search?format=json&accept-language=tr&countrycodes=tr&limit=$adet&q=" + URLEncoder.encode(q, "UTF-8")
+        if (yakin != null) {
+            val d = if (sinirli) 0.06 else 0.6
+            adres += "&viewbox=${yakin.lon - d},${yakin.lat + d},${yakin.lon + d},${yakin.lat - d}" + if (sinirli) "&bounded=1" else ""
+        }
+        val j = JSONArray(indir(adres))
+        (0 until j.length()).map { j.getJSONObject(it) }.map { o ->
+            val tam = o.optString("display_name")
+            val ad = o.optString("name").ifBlank { tam.substringBefore(",") }
+            Yer2(ad, tam.split(",").drop(1).take(3).joinToString(",").trim(), Nokta(o.getString("lat").toDouble(), o.getString("lon").toDouble()))
+        }.let { l -> if (yakin != null) l.sortedBy { Rota.mesafe(it.nokta, yakin) } else l }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     /** Duraklari yola oturtur (OSRM). Olmazsa null; o zaman duraklar duz cizgiyle birlestirilir. */
     fun yolCiz(duraklar: List<Nokta>): List<Nokta>? = try {
         val noktalar = duraklar.joinToString(";") { "${it.lon},${it.lat}" }

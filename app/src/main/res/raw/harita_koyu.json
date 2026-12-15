@@ -1,0 +1,18 @@
+[
+  {"elementType":"geometry","stylers":[{"color":"#1d2026"}]},
+  {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#8a8fa3"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#141417"}]},
+  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#3a3d47"}]},
+  {"featureType":"poi","stylers":[{"visibility":"off"}]},
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#1f2a24"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#2c303a"}]},
+  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1a1c22"}]},
+  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#353a46"}]},
+  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#4a4537"}]},
+  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#2a271e"}]},
+  {"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#c9b37a"}]},
+  {"featureType":"transit","stylers":[{"visibility":"off"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]},
+  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#4e5d78"}]}
+]

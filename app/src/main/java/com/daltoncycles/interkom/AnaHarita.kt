@@ -24,16 +24,11 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     }
     val kutu = FrameLayout(ctx).apply {
         tag = "anaHarita"
-        clipToOutline = true
-        background = GradientDrawable().apply { setColor(Color.parseColor("#111319")); cornerRadius = 22 * yogunluk }
+        setBackgroundColor(Color.parseColor("#1d2026"))
         addView(bekliyor, FrameLayout.LayoutParams(-1, -1))
         addView(resim, FrameLayout.LayoutParams(-1, -1))
-        addView(TextView(ctx).apply {
-            text = "⤢ büyüt"; textSize = 11f; setTextColor(Color.WHITE)
-            setPadding((10 * yogunluk).toInt(), (4 * yogunluk).toInt(), (10 * yogunluk).toInt(), (4 * yogunluk).toInt())
-            background = GradientDrawable().apply { setColor(Color.parseColor("#B30E0F14")); cornerRadius = 99f }
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, (10 * yogunluk).toInt(), (10 * yogunluk).toInt(), 0) })
-        setOnClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)) }
+        // Google yoksa (resim modu) dokununca tam harita acilir
+        if (!BuildConfig.GOOGLE_HARITA) setOnClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)) }
     }
 
     // Google anahtari varsa: resim yerine hafif (lite) canli Google haritasi
@@ -46,16 +41,25 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     init {
         if (google) {
             try {
-                val v = com.google.android.gms.maps.MapView(ctx, com.google.android.gms.maps.GoogleMapOptions().liteMode(true))
+                val v = com.google.android.gms.maps.MapView(ctx, com.google.android.gms.maps.GoogleMapOptions().compassEnabled(false).mapToolbarEnabled(false))
                 v.onCreate(null)
                 gView = v
                 kutu.addView(v, 1, FrameLayout.LayoutParams(-1, -1))
-                v.setOnClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)) }
                 v.getMapAsync { g ->
                     gm = g
                     g.uiSettings.isMapToolbarEnabled = false
-                    g.uiSettings.setAllGesturesEnabled(false)
-                    g.setOnMapClickListener { ctx.startActivity(Intent(ctx, HaritaActivity::class.java)) }
+                    g.uiSettings.isZoomControlsEnabled = false
+                    g.uiSettings.isMyLocationButtonEnabled = false
+                    g.uiSettings.isTiltGesturesEnabled = false
+                    try { g.setMapStyle(com.google.android.gms.maps.model.MapStyleOptions.loadRawResourceStyle(ctx, R.raw.harita_koyu)) } catch (e: Throwable) {}
+                    // Ust arama ve alt panel haritanin ustunde: kamera merkezi gorunen alana gelsin
+                    g.setPadding(0, (130 * yogunluk).toInt(), 0, (230 * yogunluk).toInt())
+                    // Kullanici haritayi kaydirirsa takip 20 sn duraklar
+                    g.setOnCameraMoveStartedListener { neden ->
+                        if (neden == com.google.android.gms.maps.GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) elleOynandi = System.currentTimeMillis()
+                    }
+                    gSon = 0
+                    googleGuncelle()
                 }
             } catch (e: Throwable) {
                 android.util.Log.w("Daltoncycles", "google ana harita: $e")
@@ -68,7 +72,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     private val serit = KisiSeridi(ctx, boy = 30)
     init {
         serit.gorunum.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.parseColor("#E60E0F14")))
-        kutu.addView(serit.gorunum, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        // Kisiler artik alt panelde ve haritada isaretli; serit eklenmiyor
     }
     fun kisileriGoster(kisiler: List<Kisi>) = serit.goster(kisiler)
 
@@ -108,6 +112,15 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     }
 
     private var gSon = 0L
+    private var elleOynandi = 0L
+    private var ilkKamera = true
+
+    /** Konumuma don dugmesi: takibi hemen geri acar. */
+    fun konumumaDon() {
+        elleOynandi = 0L; ilkKamera = true; gSon = 0L
+        if (gView != null) googleGuncelle() else ctx.startActivity(Intent(ctx, HaritaActivity::class.java))
+    }
+
     private fun googleGuncelle() {
         val g = gm ?: return
         if (!calisiyor) return
@@ -115,13 +128,16 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         if (simdi - gSon < 2500) return
         gSon = simdi
         gCizim.guncelle(g)
+        if (simdi - elleOynandi < 20_000) return
         val deneme = RotaDeneme.calisiyor.value
         val sim = if (deneme) SesServisi.konumlar.value.filterKeys { it.startsWith("sim-") }.values.map { it.nokta } else emptyList()
         val ben = if (sim.isNotEmpty()) Nokta(sim.map { it.lat }.average(), sim.map { it.lon }.average()) else KonumTakip.benim.value
         val hiz = KonumTakip.hizKmh ?: 0f
         val yakin = if (sim.isNotEmpty()) 14f else when { hiz > 90 -> 13f; hiz > 50 -> 14f; else -> 15f }
         if (ben != null) {
-            g.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), yakin))
+            val hedef = com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), if (ilkKamera) yakin else g.cameraPosition.zoom.coerceAtLeast(12f))
+            if (ilkKamera) g.moveCamera(hedef) else g.animateCamera(hedef, 900, null)
+            ilkKamera = false
             hazir = true; bekliyor.visibility = android.view.View.GONE
         } else if (gVeri.cerceve() != null) {
             gCizim.rotayiGoster(g, (24 * yogunluk).toInt()); hazir = true; bekliyor.visibility = android.view.View.GONE
