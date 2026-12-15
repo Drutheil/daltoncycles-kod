@@ -13,7 +13,7 @@ data class OdaBilgisi(
     /** Yasak listesi bu bilgide var mi (yonetici yonetiyor mu). Bossa yasakli telefon kendi kaydina guvenir. */
     val yasakVar: Boolean = false,
     /** Liderin belirledigi geride kalma mesafesi (metre, 100-1000). */
-    val geride: Int = 500,
+    val geride: Int = 150,
     /** Yoneticinin herkese caldirdigi sesler: olay adi -> dosya ozeti. */
     val sesler: Map<String, String> = emptyMap(),
     /** Seslerin sahibi (yoneticinin adi): o girince/cikinca odadakiler onun sesini duyar. */
@@ -41,7 +41,7 @@ data class OdaBilgisi(
                             rota = j.optJSONObject("rota")?.let { Rota.jsondan(it.toString()) },
                             yasak = y?.keys()?.asSequence()?.associateWith { y.optString(it) }.orEmpty(),
                             yasakVar = y != null,
-                            geride = j.optInt("geride", 500).coerceIn(100, 1000),
+                            geride = j.optInt("geride", 150).coerceIn(100, 1000),
                             sesler = j.optJSONObject("sesler")?.let { s -> s.keys().asSequence().associateWith { s.optString(it) } }.orEmpty(),
                             sesSahibi = j.optString("sesSahibi"),
                         )

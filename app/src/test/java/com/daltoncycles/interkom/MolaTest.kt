@@ -34,7 +34,7 @@ class OdaGerideTest {
     @Test fun gerideYazilipOkunur() {
         val o = OdaBilgisi(geride = 300)
         assertEquals(300, OdaBilgisi.coz(o.yaz()).geride)
-        assertEquals(500, OdaBilgisi.coz("""{"v":2,"rota":null,"yasak":{}}""").geride)
+        assertEquals(150, OdaBilgisi.coz("""{"v":2,"rota":null,"yasak":{}}""").geride)
         assertEquals(1000, OdaBilgisi.coz("""{"v":2,"rota":null,"yasak":{},"geride":5000}""").geride)
     }
 }
