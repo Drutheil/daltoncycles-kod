@@ -63,6 +63,7 @@ class UyariActivity : Activity() {
         kok.addView(alt, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         kok.addView(dugme, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(36) })
         setContentView(kok)
+        kok.sistemBosluguVer()
         goster(intent)
     }
 

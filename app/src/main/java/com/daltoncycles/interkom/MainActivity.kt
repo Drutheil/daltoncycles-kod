@@ -484,6 +484,7 @@ class MainActivity : ComponentActivity() {
             kaydet()
         }
         setContentView(kok)
+        kok.sistemBosluguVer()
         hazir = true
         goster(SesServisi.durum.value)
         ilkIzinleriIste()
