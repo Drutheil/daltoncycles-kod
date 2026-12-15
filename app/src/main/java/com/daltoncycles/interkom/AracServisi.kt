@@ -278,6 +278,9 @@ class AracHaritasi(private val ctx: Context) {
     private var mh: MapLibreMap? = null
     private var stil: Style? = null
     private val cizim = HaritaCizim(ctx)
+    private var gV: com.google.android.gms.maps.MapView? = null
+    private var gm: com.google.android.gms.maps.GoogleMap? = null
+    private val gCizim by lazy { GoogleCizim(ctx, cizim) }
     private val el = Handler(Looper.getMainLooper())
     private var konumAcik = false
     private var takip = true
@@ -300,6 +303,7 @@ class AracHaritasi(private val ctx: Context) {
         val vd = dm.createVirtualDisplay("daltoncycles-harita", en, boy, dpi, yuzey, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
         ekran = vd
         val p = Presentation(ctx, vd.display)
+        if (BuildConfig.GOOGLE_HARITA) { googleBaslat(p); return }
         val m = MapView(p.context)
         p.setContentView(m)
         m.onCreate(null)
@@ -325,6 +329,52 @@ class AracHaritasi(private val ctx: Context) {
         }
     }
 
+    private fun googleBaslat(p: Presentation) {
+        val g = com.google.android.gms.maps.MapView(p.context, com.google.android.gms.maps.GoogleMapOptions().textureMode(true))
+        p.setContentView(g)
+        g.onCreate(null)
+        g.onStart()
+        g.onResume()
+        p.show()
+        sunum = p
+        gV = g
+        konumAcik = KonumTakip.baslat(ctx.applicationContext)
+        ilk = true
+        g.getMapAsync { harita ->
+            gm = harita
+            harita.uiSettings.setAllGesturesEnabled(false)
+            harita.uiSettings.isMapToolbarEnabled = false
+            harita.uiSettings.isCompassEnabled = false
+            harita.uiSettings.isZoomControlsEnabled = false
+            harita.isTrafficEnabled = true
+            harita.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(41.01, 28.98), 10f))
+            gCizim.temizle()
+            el.removeCallbacks(dongu)
+            el.post(dongu)
+        }
+    }
+
+    private fun googleCiz(g: com.google.android.gms.maps.GoogleMap) {
+        if (gCizim.guncelle(g)) ilk = true
+        val ben = KonumTakip.benim.value
+        when {
+            takip && ben != null -> {
+                g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), yakinlik.toFloat()), 800, null)
+                ilk = false
+            }
+            ilk -> {
+                val c = cizim.cerceve()
+                if (c != null) {
+                    val b = com.google.android.gms.maps.model.LatLngBounds.Builder()
+                    b.include(com.google.android.gms.maps.model.LatLng(c.latitudeNorth, c.longitudeEast))
+                    b.include(com.google.android.gms.maps.model.LatLng(c.latitudeSouth, c.longitudeWest))
+                    try { g.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngBounds(b.build(), 60)) } catch (e: Exception) { }
+                    ilk = false
+                }
+            }
+        }
+    }
+
     private fun bosluk(): IntArray {
         val a = gorunenAlan
         val v = gorunum
@@ -333,6 +383,7 @@ class AracHaritasi(private val ctx: Context) {
     }
 
     private fun ciz() {
+        gm?.let { googleCiz(it); return }
         val s = stil ?: return
         val degisti = cizim.guncelle(s)
         if (degisti) ilk = true
@@ -355,6 +406,11 @@ class AracHaritasi(private val ctx: Context) {
     }
 
     fun yakinlas(fark: Double) {
+        gm?.let { g ->
+            yakinlik = (g.cameraPosition.zoom + fark).coerceIn(5.0, 18.0)
+            if (!takip) g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.zoomTo(yakinlik.toFloat()), 300, null)
+            return
+        }
         val m = mh ?: return
         yakinlik = (m.cameraPosition.zoom + fark).coerceIn(5.0, 18.0)
         if (!takip) m.easeCamera(CameraUpdateFactory.zoomTo(yakinlik), 300)
@@ -376,6 +432,8 @@ class AracHaritasi(private val ctx: Context) {
         gorunum?.let {
             try { it.onPause(); it.onStop(); it.onDestroy() } catch (e: Exception) { }
         }
+        gV?.let { try { it.onPause(); it.onStop(); it.onDestroy() } catch (e: Exception) { } }
+        gV = null; gm = null; gCizim.temizle()
         try { sunum?.dismiss() } catch (e: Exception) { }
         ekran?.release()
         if (konumAcik) KonumTakip.birak()
