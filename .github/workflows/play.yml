@@ -1,5 +1,7 @@
 name: Play
 on:
+  push:
+    branches: [play-surumu]
   workflow_dispatch:
 permissions:
   contents: read
