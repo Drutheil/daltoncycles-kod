@@ -26,6 +26,8 @@ PY
 for h in livekit daltoncycles-aile daltoncycles-asistan; do
   systemctl restart "$h" 2>/dev/null && echo "[TAMAM] $h yeniden basladi" || echo "[ATLANDI] $h yok ya da baslamadi"
 done
+# Davet ve asistan servisleri anahtarin kopyasini kullanir: onlari da esitle
+curl -fsSL "https://raw.githubusercontent.com/Drutheil/daltoncycles-kod/main/sunucu/guvenlik/anahtar-esitle.sh?t=$(date +%s)" | bash || echo "[UYARI] anahtar-esitle calismadi"
 echo
 echo "Yeni anahtar : $YENI_ANAHTAR"
 echo "Yeni gizli   : $YENI_GIZLI"
