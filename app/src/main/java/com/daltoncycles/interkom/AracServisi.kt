@@ -330,7 +330,7 @@ class AracHaritasi(private val ctx: Context) {
     }
 
     private fun googleBaslat(p: Presentation) {
-        val g = com.google.android.gms.maps.MapView(p.context, com.google.android.gms.maps.GoogleMapOptions().textureMode(true))
+        val g = com.google.android.gms.maps.MapView(p.context, com.google.android.gms.maps.GoogleMapOptions())
         p.setContentView(g)
         g.onCreate(null)
         g.onStart()
