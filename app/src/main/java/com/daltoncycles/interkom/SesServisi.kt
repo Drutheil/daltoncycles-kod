@@ -499,7 +499,7 @@ class SesServisi : Service() {
             // Ses kalitesi: 48 kbps Opus (varsayilandan yuksek), RED: kayip pakette yedek gonderim (cizirti azalir),
             // DTX: susarken neredeyse veri harcamaz
             options = io.livekit.android.RoomOptions(
-                audioTrackPublishDefaults = io.livekit.android.room.track.AudioTrackPublishDefaults(
+                audioTrackPublishDefaults = io.livekit.android.room.participant.AudioTrackPublishDefaults(
                     audioBitrate = 48_000, dtx = true, red = true,
                 ),
             ),
