@@ -522,7 +522,7 @@ class SesServisi : Service() {
      */
     private fun baglantiAyari() = io.livekit.android.ConnectOptions(
         rtcConfig = livekit.org.webrtc.PeerConnection.RTCConfiguration(emptyList()).apply {
-            audioJitterBufferMaxPackets = 50 // ~1 sn: dalgali mobil internette ses kesilip cizirdamasin
+            audioJitterBufferMaxPackets = 25
             audioJitterBufferFastAccelerate = true
         },
     )
