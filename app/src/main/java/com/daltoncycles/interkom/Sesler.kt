@@ -7,7 +7,7 @@ import java.io.InputStream
 /** Olaylarda calinacak kullanicinin kendi ses dosyalari. Dosya yoksa sesli okuma yapilir. */
 object Sesler {
     enum class Olay(val baslik: String) {
-        BAGLANDIN("Sen bağlanınca"),
+        BAGLANDIN("Yönetici girince"),
         BIRI_GELDI("Biri gelince"),
         BIRI_GITTI("Biri gidince"),
         KOPTU("Bağlantı kopunca"),
@@ -15,6 +15,46 @@ object Sesler {
     }
 
     const val EN_FAZLA = 5L * 1024 * 1024
+
+    // ---- Odanin sesleri: yoneticinin ekledigi, herkeste calan sesler ----
+    fun odaDosya(ctx: Context, o: Olay) = File(File(ctx.filesDir, "oda-sesler").apply { mkdirs() }, o.name.lowercase())
+
+    fun ozet(b: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(b).take(8).joinToString("") { "%02x".format(it) }
+
+    fun odaOzet(ctx: Context, o: Olay): String? =
+        ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getString("odases_" + o.name, null)
+            ?.takeIf { odaDosya(ctx, o).exists() }
+
+    /** Gelen sesi ozeti dogruysa kaydeder. */
+    fun odaKaydet(ctx: Context, o: Olay, b: ByteArray, ozet: String): Boolean {
+        if (b.isEmpty() || b.size > EN_FAZLA || ozet(b) != ozet) return false
+        val f = odaDosya(ctx, o)
+        val g = File(f.path + ".tmp")
+        g.writeBytes(b); f.delete(); g.renameTo(f)
+        ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().putString("odases_" + o.name, ozet).apply()
+        return true
+    }
+
+    /** Odaya paylasilan sesler: yoneticinin giris sesi ("Sen bağlanınca") ve cikis sesi ("Biri gidince"). */
+    val paylasilan = Olay.values().toList()
+
+    /**
+     * Calinacak dosya. Gelen/giden yoneticiyse (seslerin sahibi) odadakiler onun giris/cikis sesini duyar;
+     * diger her durumda telefonun kendi sesi (yeni giren kendi "Sen bağlanınca" sesini duyar).
+     */
+    fun calinacak(ctx: Context, o: Olay, oda: OdaBilgisi, kimIcin: String?): File? {
+        val sahibinki = kimIcin != null && oda.sesSahibi.isNotEmpty() && kimIcin == oda.sesSahibi
+        // Yonetici girince odadakiler yoneticinin giris sesini duyar; diger her olayda odanin (yoneticinin) o olay sesi
+        val ortak = if (sahibinki && o == Olay.BIRI_GELDI && oda.sesler.containsKey(Olay.BAGLANDIN.name)) Olay.BAGLANDIN else o
+        // Kendi baglandin sesi odanin sesi degil: sadece yoneticinin kendi telefonunda (yoksa sesli okuma) calar
+        if (o == Olay.BAGLANDIN) return dosya(ctx, o)
+        run {
+            val h = oda.sesler[ortak.name]
+            if (h != null && odaOzet(ctx, ortak) == h) return odaDosya(ctx, ortak)
+        }
+        return dosya(ctx, o)
+    }
 
     private fun klasor(ctx: Context) = File(ctx.filesDir, "sesler").apply { mkdirs() }
 
