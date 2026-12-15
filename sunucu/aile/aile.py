@@ -121,6 +121,32 @@ def davet_takas(istek):
     return 200, {"jeton": jeton_imzala(yeni, gizli)}
 
 
+ODA_ADI = re.compile(r"^(daltoncycles|rota-[a-z0-9-]{1,40})$")
+
+
+def oda_jetonu(istek):
+    """Gecerli kalici jetonu, ayni kisi icin baska bir odanin (geyik ya da rota odasi) jetonuyla degistirir."""
+    s = imza_coz(str(istek.get("jeton", "")))
+    if not s:
+        return 403, {"hata": "gecersiz"}
+    g, _, gizli = s
+    if g.get("davet") == 1:
+        return 400, {"hata": "davet jetonu"}
+    if g.get("exp", 0) < time.time():
+        return 410, {"hata": "suresi dolmus"}
+    oda = str(istek.get("oda", ""))
+    if not ODA_ADI.match(oda):
+        return 400, {"hata": "oda adi"}
+    simdi = int(time.time())
+    yeni = dict(g)
+    yeni["nbf"] = simdi - 600
+    v = dict(g.get("video") or {})
+    v["room"] = oda
+    v["roomJoin"] = True
+    yeni["video"] = v
+    return 200, {"jeton": jeton_imzala(yeni, gizli)}
+
+
 def jeton_dogrula(jeton):
     """Gecerli bir LiveKit jetonuysa govdesini, degilse None dondurur."""
     try:
@@ -373,6 +399,8 @@ class Isleyici(BaseHTTPRequestHandler):
         istek = self.govde()
         if p == ["davet"]:
             return self.gonder(*davet_takas(istek))
+        if p == ["oda"]:
+            return self.gonder(*oda_jetonu(istek))
         if p == ["ac"]:
             return self.gonder(*ac(istek))
         if len(p) == 2 and p[0] == "k" and KOD.match(p[1]):
