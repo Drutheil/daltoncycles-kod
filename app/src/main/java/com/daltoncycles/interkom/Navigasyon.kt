@@ -204,7 +204,7 @@ object Navigasyon {
 
     // ---------- Google Routes API ----------
 
-    private fun anahtar(ctx: Context): String? = try {
+    fun anahtar(ctx: Context): String? = try {
         ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA)
             .metaData?.getString("com.google.android.geo.API_KEY")?.takeIf { it.length > 20 && !it.startsWith("\${") }
     } catch (e: Exception) { null }

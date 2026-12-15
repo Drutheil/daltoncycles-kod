@@ -57,7 +57,12 @@ object AramaPenceresi {
     /** kayit: "ev" ya da "is" verilirse secilen yer oraya kaydedilir. */
     fun ac(a: Activity, kapsam: CoroutineScope, kayit: String? = null, bitti: () -> Unit) {
         val d = a.resources.displayMetrics.density
-        val kok = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(a, 14), dp(a, 14), dp(a, 14), dp(a, 14)) }
+        fun sistem(ad: String) = a.resources.getIdentifier(ad, "dimen", "android").let { if (it > 0) a.resources.getDimensionPixelSize(it) else 0 }
+        val kok = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(a, 14), sistem("status_bar_height") + dp(a, 12), dp(a, 14), sistem("navigation_bar_height") + dp(a, 8))
+        }
+        val oturum = java.util.UUID.randomUUID().toString()
         val ust = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
         val alan = EditText(a).apply {
             tag = "aramaAlani"
@@ -112,11 +117,11 @@ object AramaPenceresi {
                 if (s.isNotEmpty()) { baslik("SON GİDİLENLER"); s.forEach { y -> satir("🕘", y.ad, listOf(y.adres, uzak(y.nokta)).filter { it.isNotBlank() }.joinToString(" · ")) { secildi(y) } } }
                 baslik("YAKINDA ARA")
                 val sat = LinearLayout(a)
-                for ((ikon, ad, q) in listOf(Triple("⛽", "Benzinlik", "benzin istasyonu"), Triple("☕", "Kafe", "kafe"), Triple("🍴", "Yemek", "restoran"))) {
+                for ((ikon, ad, q) in listOf(Triple("⛽", "Benzinlik", "gas_station"), Triple("☕", "Kafe", "cafe"), Triple("🍴", "Yemek", "restaurant"))) {
                     sat.addView(yazi(a, "$ikon  $ad", 14f, BEYAZ, true).apply {
                         tag = "kat-$ad"
                         gravity = Gravity.CENTER; setPadding(dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 10)); background = kutu(YUZEY, 99 * d)
-                        setOnClickListener { alan.setText(""); ara(q, true) }
+                        setOnClickListener { alan.setText(""); kategori(q, ad) }
                     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(a, 8) })
                 }
                 liste.addView(sat)
@@ -127,12 +132,42 @@ object AramaPenceresi {
             if (l.isEmpty()) { liste.addView(yazi(a, "\"$sorgu\" için sonuç yok", 14f, SOLUK).apply { setPadding(dp(a, 6), dp(a, 16), 0, 0) }); return }
             l.forEach { y -> satir("📍", y.ad, listOf(uzak(y.nokta), y.adres).filter { it.isNotBlank() }.joinToString(" · ")) { secildi(y) } }
         }
-        ara = { q, yakin ->
+        fun bekle() { liste.removeAllViews(); liste.addView(yazi(a, "Aranıyor…", 14f, SOLUK).apply { setPadding(dp(a, 6), dp(a, 16), 0, 0) }) }
+        ara = { q, _ ->
             arama?.cancel()
-            liste.removeAllViews(); liste.addView(yazi(a, "Aranıyor…", 14f, SOLUK).apply { setPadding(dp(a, 6), dp(a, 16), 0, 0) })
+            bekle()
             arama = kapsam.launch {
-                val l = withContext(Dispatchers.IO) { Yol.yerAra(q, KonumTakip.benim.value, sinirli = yakin) }
-                if (pencere?.isShowing == true) goster(l, q)
+                val ben = KonumTakip.benim.value
+                val g = withContext(Dispatchers.IO) { GoogleYer.oneriler(a, q, ben, oturum) }
+                if (pencere?.isShowing != true) return@launch
+                if (g != null) {
+                    liste.removeAllViews()
+                    if (g.isEmpty()) { liste.addView(yazi(a, "\"$q\" için sonuç yok", 14f, SOLUK).apply { setPadding(dp(a, 6), dp(a, 16), 0, 0) }); return@launch }
+                    g.forEach { o ->
+                        val uz = o.metre?.let { Rota.mesafeMetni(it.toDouble()) }.orEmpty()
+                        satir("📍", o.ad, listOf(uz, o.adres).filter { it.isNotBlank() }.joinToString(" · ")) {
+                            kapsam.launch {
+                                val y = withContext(Dispatchers.IO) { GoogleYer.konum(a, o, oturum) }
+                                if (y == null) Toast.makeText(a, "Konum alınamadı, tekrar dene", Toast.LENGTH_SHORT).show() else secildi(y)
+                            }
+                        }
+                    }
+                } else {
+                    val l = withContext(Dispatchers.IO) { Yol.yerAra(q, ben) }
+                    if (pencere?.isShowing == true) goster(l, q)
+                }
+            }
+        }
+        kategori = { tip, ad ->
+            arama?.cancel()
+            val ben = KonumTakip.benim.value
+            if (ben == null) Toast.makeText(a, "Konumun bulunamadı", Toast.LENGTH_SHORT).show()
+            else {
+                bekle()
+                arama = kapsam.launch {
+                    val l = withContext(Dispatchers.IO) { GoogleYer.yakinda(a, tip, ben) ?: Yol.yerAra(ad, ben, sinirli = true) }
+                    if (pencere?.isShowing == true) goster(l, ad)
+                }
             }
         }
         alan.addTextChangedListener(object : TextWatcher {
@@ -141,10 +176,15 @@ object AramaPenceresi {
             override fun afterTextChanged(s: Editable?) {
                 val q = s.toString().trim()
                 arama?.cancel()
-                if (q.length < 3) { bosHal(); return }
-                arama = kapsam.launch { delay(700); ara(q, false) }
+                if (q.length < 2) { bosHal(); return }
+                arama = kapsam.launch { delay(350); ara(q, false) }
             }
         })
+        alan.setOnEditorActionListener { _, _, _ ->
+            val q = alan.text.toString().trim()
+            if (q.isNotEmpty()) ara(q, false)
+            true
+        }
         bosHal()
         pencere = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_NoActionBar).setView(kok).create()
         pencere.setOnShowListener {
@@ -159,6 +199,7 @@ object AramaPenceresi {
     }
 
     private var ara: (String, Boolean) -> Unit = { _, _ -> }
+    private var kategori: (String, String) -> Unit = { _, _ -> }
 
     /** Hedef secildi: rota olustur ve gruba gonder / Google Haritalar / kaydet. */
     fun hedefSecildi(a: Activity, kapsam: CoroutineScope, y: Yol.Yer2, bitti: () -> Unit) {
