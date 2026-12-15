@@ -49,6 +49,7 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/dosya_yollari" />
         </provider>
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${MAPS_KEY}" />
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
         <service android:name=".AracServisi" android:exported="true" android:label="Daltoncycles Harita" android:icon="@drawable/ikon">
