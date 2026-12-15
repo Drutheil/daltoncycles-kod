@@ -306,6 +306,7 @@ class SesServisi : Service() {
         if (is_?.isActive == true) return
         val g = Giris.coz(kod) ?: return bitir()
         giris = g
+        Odalar.uygula(this, g)
         benimAdim = if (g is Giris.Uye) g.ad else ad
         val kimlik = if (g is Giris.Yonetici) "y-" + UUID.randomUUID().toString().take(8) else ""
         durum.value = Durum(

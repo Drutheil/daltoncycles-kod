@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Odalar.uygula(this, Giris.kayitli(this))
         window.statusBarColor = ZEMIN
         window.navigationBarColor = ZEMIN
 
@@ -827,6 +828,17 @@ class MainActivity : ComponentActivity() {
             olcu(DOLU, dp(46), ust = 12),
         )
         oturumKutusu.addView(yazi("Odadaki herkes çıkar, oda temiz başlar. Davetler geçerli kalır.", 12f, SOLUK), olcu(DOLU, SAR, ust = 6))
+        odaYazisi = yazi("", 14f, SARI)
+        oturumKutusu.addView(odaYazisi, olcu(DOLU, SAR, ust = 16))
+        oturumKutusu.addView(
+            dugme("➕  Yeni oda aç", SARI_SOLUK, SARI, 15f) { yeniOdaSor() }.apply { tag = "yeniOda" },
+            olcu(DOLU, dp(46), ust = 8),
+        )
+        oturumKutusu.addView(
+            dugme("🚪  Oda seç", YUZEY2, BEYAZ, 14f) { odaSec() }.apply { tag = "odaSec" },
+            olcu(DOLU, dp(46), ust = 8),
+        )
+        odaYazisiniYaz()
         asistanDugme = dugme("🤖  Asistanı çağır", SARI_SOLUK, SARI, 15f) { asistanBasildi() }.apply { tag = "asistan" }
         oturumKutusu.addView(asistanDugme, olcu(DOLU, dp(46), ust = 18))
         oturumKutusu.addView(
@@ -1725,6 +1737,46 @@ class MainActivity : ComponentActivity() {
             uyar("Hoş geldin ${YoneticiGiris.KULLANICI}")
             goster(SesServisi.durum.value)
         }
+    }
+
+    private lateinit var odaYazisi: TextView
+
+    private fun odaYazisiniYaz() {
+        val a = Odalar.aktif(this)
+        odaYazisi.text = "Seçili oda: " + if (a == Jeton.ANA_ODA) "Ana oda" else a
+    }
+
+    private fun yeniOdaSor() {
+        giris() as? Giris.Yonetici ?: return uyar("Önce yönetici girişi yap")
+        val alan = EditText(this).apply { hint = "Oda adı (örn. cumartesi-gezisi)"; inputType = android.text.InputType.TYPE_CLASS_TEXT }
+        val kutu = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(alan, LinearLayout.LayoutParams(-1, -2)) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Yeni oda")
+            .setMessage("Bu odaya sadece senin ürettiğin davet koduyla girilir. Oda seçili olunca davetler o odaya gider.")
+            .setView(kutu)
+            .setPositiveButton("Aç") { _, _ ->
+                val ad = Odalar.ekle(this, alan.text.toString())
+                if (ad == null) return@setPositiveButton uyar("Oda adı en az 2 harf olsun")
+                Odalar.sec(this, ad)
+                odaYazisiniYaz()
+                uyar("Oda hazır: $ad. Şimdi Çıkış yapıp yeniden bağlan, sonra Davet bölümünden kod üret")
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun odaSec() {
+        giris() as? Giris.Yonetici ?: return uyar("Önce yönetici girişi yap")
+        val l = Odalar.liste(this)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Hangi oda?")
+            .setItems(l.map { if (it == Jeton.ANA_ODA) "Ana oda" else it }.toTypedArray()) { _, i ->
+                Odalar.sec(this, l[i])
+                odaYazisiniYaz()
+                uyar("Seçildi. Çıkış yapıp yeniden bağlan, davetler bu odaya gider")
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
     }
 
     private fun odaSifirlaSor() {
