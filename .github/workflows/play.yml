@@ -4,7 +4,7 @@ on:
     branches: [play-surumu]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   play:
     runs-on: ubuntu-latest
@@ -26,3 +26,8 @@ jobs:
           unzip -p app/build/outputs/bundle/play/app-play.aab base/manifest/AndroidManifest.xml | strings | grep -c REQUEST_INSTALL_PACKAGES || echo "kurulum izni yok (dogru)"
       - uses: actions/upload-artifact@v4
         with: { name: daltoncycles-play-aab, path: app/build/outputs/bundle/play/app-play.aab }
+
+      - name: AAB'yi surum dosyasi olarak ekle
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "play-${{ github.run_number }}" app/build/outputs/bundle/play/app-play.aab --title "Play AAB ${{ github.run_number }}" --notes "Play Console'a yuklenecek paket" --prerelease
