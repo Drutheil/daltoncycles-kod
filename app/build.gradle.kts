@@ -9,8 +9,8 @@ android {
         applicationId = "com.daltoncycles.interkom"
         minSdk = 26
         targetSdk = 34
-        versionCode = 50
-        versionName = "2.39"
+        versionCode = 52
+        versionName = "2.40"
         // Google Maps anahtari: ortam degiskeni, -PMAPS_KEY ya da depodaki maps.key dosyasi. Yoksa eski harita (MapLibre) kullanilir.
         val haritaAnahtari = (System.getenv("MAPS_KEY") ?: (project.findProperty("MAPS_KEY") as String?)
             ?: file("maps.key").takeIf { it.exists() }?.readText()).orEmpty().trim()

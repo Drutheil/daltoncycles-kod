@@ -13,6 +13,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      MAPS_KEY: ${{ secrets.MAPS_KEY }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
