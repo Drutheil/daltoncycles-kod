@@ -817,20 +817,53 @@ class SesServisi : Service() {
         return if (r != null) r.liderAd == benimAdim else giris is Giris.Yonetici
     }
 
+    private var liderOnceki: Nokta? = null
+    private var liderYon: Pair<Double, Double>? = null
+    private val onKontrol = GerideKontrol(esik = 150.0, geriDonus = 75.0, sureMs = 15_000)
+
     private fun gerideBak(o: Room, n: Nokta, gk: GerideKontrol) {
         if (benLider()) return
         // Liderin belirledigi mesafe (oda bilgisinde herkese gelir), aninda gecerli
         val e = odaBilgisi.value.geride.coerceIn(100, 1000).toDouble()
         gk.esik = e; gk.geriDonus = e * 0.5
+        onKontrol.esik = e; onKontrol.geriDonus = e * 0.5
         val r = rota.value
         val lider = durum.value.kisiler.firstOrNull { !it.ben && if (r != null) it.ad == r.liderAd else it.yonetici } ?: return
-        val lk = konumlar.value[lider.kimlik]?.takeIf { System.currentTimeMillis() - it.zaman < 60_000 }
-        val m = lk?.let { Rota.mesafe(n, it.nokta) }
-        when (gk.guncelle(m, System.currentTimeMillis())) {
+        val lk = konumlar.value[lider.kimlik]?.takeIf { System.currentTimeMillis() - it.zaman < 60_000 } ?: return
+        val k = 111_320.0
+        // Liderin gidis yonu: son 15 m'den fazla ilerlemesinden
+        val once = liderOnceki
+        if (once == null) liderOnceki = lk.nokta
+        else if (Rota.mesafe(once, lk.nokta) >= 15) {
+            val dx = (lk.nokta.lon - once.lon) * Math.cos(Math.toRadians(once.lat)) * k
+            val dy = (lk.nokta.lat - once.lat) * k
+            val u = Math.hypot(dx, dy)
+            liderYon = dx / u to dy / u
+            liderOnceki = lk.nokta
+        }
+        val mx = (n.lon - lk.nokta.lon) * Math.cos(Math.toRadians(n.lat)) * k
+        val my = (n.lat - lk.nokta.lat) * k
+        val yon = liderYon
+        val ileri = if (yon != null) mx * yon.first + my * yon.second else 0.0   // artı: liderin onundeyim
+        val onde = yon != null && ileri > 0
+        val toplam = Rota.mesafe(n, lk.nokta)
+        // Grubun onune gectiysem geride kalmis sayilmam; geride kaldiysam liderle aramdaki mesafe
+        val geriMesafe = if (onde) 0.0 else toplam
+        val onMesafe = if (onde) ileri else 0.0
+        when (onKontrol.guncelle(onMesafe, System.currentTimeMillis())) {
             GerideKontrol.Olay.GERIDE -> {
-                Log.i("Daltoncycles", "geride kaldım: ${m!!.toInt()} m")
-                anons("Liderden ${Rota.mesafeMetni(m)} uzaklaştın")
-                yayinla(org.json.JSONObject().put("t", "geride").put("m", m).toString())
+                Log.i("Daltoncycles", "grubun önüne geçtim: ${onMesafe.toInt()} m")
+                anons("Lütfen yavaşla, gruptan ${Rota.mesafeMetni(onMesafe)} önüne geçtin")
+                UyariActivity.ac(this, "yavasla_ben", "")
+                titret()
+            }
+            else -> {}
+        }
+        when (gk.guncelle(geriMesafe, System.currentTimeMillis())) {
+            GerideKontrol.Olay.GERIDE -> {
+                Log.i("Daltoncycles", "geride kaldım: ${geriMesafe.toInt()} m")
+                anons("Gruptan ${Rota.mesafeMetni(geriMesafe)} geride kaldın, yetişmeye çalış")
+                yayinla(org.json.JSONObject().put("t", "geride").put("m", geriMesafe).toString())
             }
             GerideKontrol.Olay.YETISTI -> {
                 anons("Gruba yetiştin")
@@ -848,9 +881,11 @@ class SesServisi : Service() {
                 anons("$ad: $it")
                 saatBildirim(ad, it)
             }
-            "geride" -> if (benLider()) {
-                anons("$ad ${Rota.mesafeMetni(j.optDouble("m"))} geride kaldı")
-                saatBildirim("$ad geride kaldı", Rota.mesafeMetni(j.optDouble("m")) + " geride")
+            "geride" -> {
+                anons("Lütfen yavaşlayın, $ad geride kaldı")
+                UyariActivity.ac(this, "yavasla", ad)
+                titret()
+                saatBildirim("$ad geride kaldı", "Lütfen yavaşlayın")
             }
             "cz" -> CekmeyenYerler.mesajdan(j).forEach { YolIzleyici.cekmeyenEkle(applicationContext, it) }
             "fis" -> if (j.optInt("a") == 1) {

@@ -485,6 +485,7 @@ class MainActivity : ComponentActivity() {
             kaydet()
         }
         setContentView(kok)
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN && !intent.hasExtra("sekme")) Acilis.goster(this)
         hazir = true
         goster(SesServisi.durum.value)
         ilkIzinleriIste()

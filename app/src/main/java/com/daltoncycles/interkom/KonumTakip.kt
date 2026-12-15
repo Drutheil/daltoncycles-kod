@@ -20,7 +20,13 @@ object KonumTakip {
     private var kullanan = 0
     private var yonetici: LocationManager? = null
 
+    private var sonGps = 0L
+
     private val dinleyici = LocationListener { l: Location ->
+        // Hassas konum: GPS varken baz istasyonu / Wi-Fi konumu (kaba) kabul edilmez
+        val simdi = System.currentTimeMillis()
+        if (l.provider == LocationManager.GPS_PROVIDER) sonGps = simdi
+        else if (simdi - sonGps < 15_000) return@LocationListener
         benim.value = Nokta(l.latitude, l.longitude)
         if (l.hasSpeed()) {
             hizKmh = l.speed * 3.6f
@@ -44,7 +50,7 @@ object KonumTakip {
             try {
                 if (y.isProviderEnabled(kaynak)) {
                     y.getLastKnownLocation(kaynak)?.let { if (benim.value == null) benim.value = Nokta(it.latitude, it.longitude) }
-                    y.requestLocationUpdates(kaynak, 2000L, 3f, dinleyici, Looper.getMainLooper())
+                    y.requestLocationUpdates(kaynak, if (kaynak == LocationManager.GPS_PROVIDER) 1000L else 3000L, 0f, dinleyici, Looper.getMainLooper())
                 }
             } catch (e: Exception) { }
         }

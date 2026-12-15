@@ -99,6 +99,18 @@ class UyariActivity : Activity() {
                 alt.text = "$ad iyi olduğunu bildirdi"
                 el.postDelayed({ finish() }, 5000)
             }
+            "yavasla" -> {
+                zemin("#F0443E", "#B71F1B"); ikon.text = "🐢"
+                baslik.text = "LÜTFEN YAVAŞLAYIN"
+                alt.text = "$ad geride kaldı"
+                el.postDelayed({ finish() }, 6000)
+            }
+            "yavasla_ben" -> {
+                zemin("#F0443E", "#B71F1B"); ikon.text = "🐢"
+                baslik.text = "LÜTFEN YAVAŞLA"
+                alt.text = "Gruptan ayrıldın, grubun önüne geçtin"
+                el.postDelayed({ finish() }, 6000)
+            }
             "mola" -> {
                 zemin("#2E9E5B", "#1B5E20"); ikon.text = "☕"
                 baslik.text = "$ad mola istiyor"
