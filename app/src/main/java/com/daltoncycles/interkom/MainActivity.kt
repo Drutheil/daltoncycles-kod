@@ -299,8 +299,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setOnClickListener { grupRotasinaGit() }
-            setOnLongClickListener { startActivity(Intent(this@MainActivity, HaritaActivity::class.java)); true }
+            setOnClickListener { startActivity(Intent(this@MainActivity, HaritaActivity::class.java)) }
         }
         rotaSatiri = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
@@ -445,13 +444,13 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startService(Intent(this@MainActivity, SesServisi::class.java).setAction(SesServisi.ROTA_BASLA)) }
         }
         panel.addView(rotaBaslaDugme, olcu(DOLU, SAR, ust = 10))
-        rotaOlusturDugme = yazi("🗺  Rota oluştur ve paylaş", 15f, KOYU, kalin = true).apply {
+        rotaOlusturDugme = yazi("🗺  Rota ekle · Google / Yandex linki", 15f, KOYU, kalin = true).apply {
             tag = "rotaOlustur"
             gravity = Gravity.CENTER
             setPadding(dp(18), dp(13), dp(18), dp(13))
             background = basilir(kutu(SARI, 99))
             visibility = View.GONE
-            setOnClickListener { AramaPenceresi.ac(this@MainActivity, lifecycleScope) { aramaBitti() } }
+            setOnClickListener { rotaLinkPenceresi() }
         }
         panel.addView(rotaOlusturDugme, olcu(DOLU, SAR, ust = 10))
         trafikYazi = yazi("", 12f, BEYAZ, kalin = true).apply {
@@ -1242,14 +1241,13 @@ class MainActivity : ComponentActivity() {
 
     private fun rotaSeridiYenile() {
         val r = SesServisi.rota.value
-        if (::kisayolSatiri.isInitialized) kisayolSatiri.visibility = if (r == null && karsilama.visibility != View.VISIBLE && !Navigasyon.aktif()) View.VISIBLE else View.GONE
         if (r == null || Navigasyon.aktif()) { rotaSatiri.visibility = View.GONE; return }
         val d = SesServisi.durum.value
         rotaBitir.visibility = if (d.yonetebilir && d.bagli) View.VISIBLE else View.GONE
         rotaSatiri.visibility = View.VISIBLE
         val ben = KonumTakip.benim.value
         val sd = if (ben != null) Rota.sonrakiDurak(r, ben) else null
-        rotaSerit.text = if (sd != null) "${Rota.mesafeMetni(sd.metre)} · ${sd.ad}\n${r.ad} · ▶ dokun, navigasyonu başlat" else "${r.ad} · ${Rota.mesafeMetni(r.uzunluk)}\n▶ dokun, navigasyonu başlat"
+        rotaSerit.text = if (sd != null) "${Rota.mesafeMetni(sd.metre)} · ${sd.ad}\n${r.ad} · haritada gör ›" else "${r.ad} · ${Rota.mesafeMetni(r.uzunluk)}\nharitada gör ›"
         rotaSerit.visibility = View.VISIBLE
     }
 
@@ -1667,13 +1665,13 @@ class MainActivity : ComponentActivity() {
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
         anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
         val yolcu = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
-        aramaKutusu.visibility = if (hosgeldin) View.GONE else View.VISIBLE
+        aramaKutusu.visibility = View.GONE // arama kaldirildi: rota Google/Yandex linkinden
         altPanel.visibility = if (hosgeldin) View.GONE else View.VISIBLE
         sagKatman.visibility = if (haritada) View.VISIBLE else View.GONE
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
         kisiCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         rotaOlusturDugme.visibility = if (d.bagli && d.yonetebilir && SesServisi.rota.value == null) View.VISIBLE else View.GONE
-        kisayolSatiri.visibility = if (hosgeldin || SesServisi.rota.value != null || Navigasyon.aktif()) View.GONE else View.VISIBLE
+        kisayolSatiri.visibility = View.GONE
 
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
         buyukAd.text = when {
@@ -2343,6 +2341,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Google Haritalar / Yandex yol tarifi linkinden rota yukleyip herkese gonderir. */
+    private fun rotaLinkPenceresi() {
+        if (!SesServisi.durum.value.bagli) return uyar("Rota eklemek için önce sohbete bağlan")
+        val alan = EditText(this).apply {
+            tag = "rotaLinki"
+            hint = "Yol tarifi linkini buraya yapıştır"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            val pano = getSystemService(ClipboardManager::class.java).primaryClip
+            pano?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.contains("http") }?.let { setText(it) }
+        }
+        val govde = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(alan, LinearLayout.LayoutParams(DOLU, SAR)) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Rota ekle")
+            .setMessage("Google Haritalar ya da Yandex'te yol tarifini yap (durak ekleyebilirsin), Paylaş → Bağlantıyı kopyala de, buraya yapıştır.")
+            .setView(govde)
+            .setPositiveButton("Herkese gönder") { _, _ -> rotaLinktenYukle(alan.text.toString()) }
+            .setNeutralButton("Rotalarım") { _, _ -> rotalariAc() }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun rotaLinktenYukle(metin: String) {
+        if (metin.isBlank()) return
+        val ben = SesServisi.durum.value.kisiler.firstOrNull { it.ben }
+        uyar("Rota hazırlanıyor…")
+        lifecycleScope.launch {
+            val sonuc = withContext(Dispatchers.IO) { Yol.hazirla(metin, ben?.kimlik.orEmpty(), ad.deger()) }
+            val r = sonuc.rota ?: return@launch uyar(sonuc.hata ?: "Linkte rota bulunamadı")
+            val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@MainActivity) { it.copy(rota = r) } }
+            uyar(when {
+                hata != null -> "Olmadı: $hata"
+                sonuc.yolaOturdu -> "Rota herkese gönderildi"
+                else -> "Rota gönderildi (yol bulunamadı, duraklar düz çizgiyle birleşti)"
+            })
+        }
+    }
+
     /** Gruba gonderilmis rotanin son duragina, ara duraklardan gecerek navigasyon. */
     private fun grupRotasinaGit() {
         val r = SesServisi.rota.value ?: return
@@ -2358,7 +2394,7 @@ class MainActivity : ComponentActivity() {
         navKart.visibility = if (aktif) View.VISIBLE else View.GONE
         aramaSatiriV.visibility = if (aktif) View.GONE else View.VISIBLE
         navAlt.visibility = if (aktif) View.VISIBLE else View.GONE
-        if (aktif) { kisayolSatiri.visibility = View.GONE; rotaSatiri.visibility = View.GONE } else { rotaSeridiYenile(); kisayollariYaz() }
+        if (aktif) { kisayolSatiri.visibility = View.GONE; rotaSatiri.visibility = View.GONE } else rotaSeridiYenile()
         if (d == null) return
         navSes.text = if (Navigasyon.sesliMi(this)) "🔊" else "🔇"
         if (d.hesaplaniyor) {
