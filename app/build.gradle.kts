@@ -4,11 +4,11 @@ plugins {
 }
 android {
     namespace = "com.daltoncycles.interkom"
-    compileSdk = 35
+    compileSdk = if (project.hasProperty("play")) 36 else 35
     defaultConfig {
         applicationId = "com.daltoncycles.interkom"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = if (project.hasProperty("play")) 36 else 34
         versionCode = 45
         versionName = "2.34"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -23,6 +23,12 @@ android {
         getByName("debug") { if (file("test.keystore").exists()) storeFile = file("test.keystore") }
     }
     buildTypes {
+        // Google Play surumu: kendi kendini guncelleme ve kurulum izni yok (src/play altinda), hedef surum 36.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName("debug")
+        }
         // Telefona dagitilan surum hata ayiklanamaz: USB ile baglanan biri uygulama verilerini (davet, yonetici anahtari) okuyamasin.
         getByName("debug") { if (project.hasProperty("dagitim")) isDebuggable = false }
     }

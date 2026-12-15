@@ -2064,6 +2064,7 @@ class MainActivity : ComponentActivity() {
     private fun surumKodu(): Int = packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
 
     private fun guncellemeBak() {
+        if (resources.getBoolean(R.bool.play_surumu)) return // Play surumu Google Play'den guncellenir
         lifecycleScope.launch {
             val yeni = withContext(Dispatchers.IO) { Guncelleme.kontrol(surumKodu()) }
             if (yeni != null) {

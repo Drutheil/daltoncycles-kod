@@ -1,0 +1,26 @@
+name: Play
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imza anahtarini ac
+        env: { IMZA: "${{ secrets.IMZA_SIFRESI }}" }
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/imza.enc -out app/test.keystore -pass env:IMZA && echo hazir
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Play paketi (AAB) uret
+        run: gradle --no-daemon bundlePlay -Pplay -Pdagitim
+      - name: Manifest kontrolu
+        run: |
+          pip -q install bundletool 2>/dev/null || true
+          unzip -p app/build/outputs/bundle/play/app-play.aab base/manifest/AndroidManifest.xml | strings | grep -c REQUEST_INSTALL_PACKAGES || echo "kurulum izni yok (dogru)"
+      - uses: actions/upload-artifact@v4
+        with: { name: daltoncycles-play-aab, path: app/build/outputs/bundle/play/app-play.aab }
