@@ -25,7 +25,7 @@ object YoneticiGiris {
      * Sunucu adresi, anahtar ve gizli anahtar; yonetici sifresiyle kilitli (AES-GCM).
      * Sifreyi bilmeyen uygulama dosyasini acsa bile bunlari okuyamaz.
      */
-    private const val KASA = "Ho5Onzrf4DfTvIwxz2YQxchtt12ZeWtl+rGuRQxNPl6L8daFDSEHVQVVsGn685l2cMgKp9fvf5UtKpcL5UEC7K/fHueA0FJCjJo48NXmYq4Gzgv9+xdI8S9BT+tttmPm0QMWsgQu7JTLhXVwlCbyste2i+F4kwhO9HScbOcyJzKACe3+/3kKUfuP0omm3b4m/PxI4uYvAQeyz1zj8DvaTunlScwO0LE="
+    private const val KASA = "b8GkKZVWmnsaf8DqL7IwYjVyQuCGNCwwFSQLdUjEFFrm+W2VzlN2dbAwXHowjrb7fflPUxx78xgyupNwZAVras6Iod4ibPJjmQKdGc5n4zm7VA34+qMMjeTJrMYZHToCJa1oU7hXwvUjAY63tSR7Vm4fBW91CIIj7CsoE3Hqzz3HxEaJZMCDK07KKC2sBNJLzSrlg4nHYbL8gfPxO27QIRGI6HXEtTnzZKQIFGDwNCSC"
 
     /** Kilitli sunucu bilgisini acar. Sifre yanlissa null. Arka planda cagrilmali (yavas). */
     fun kasaAc(sifre: String, kasa: String = KASA): Ayarlar? = try {
