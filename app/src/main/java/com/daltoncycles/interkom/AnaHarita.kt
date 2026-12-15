@@ -121,13 +121,55 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         if (gView != null) googleGuncelle() else ctx.startActivity(Intent(ctx, HaritaActivity::class.java))
     }
 
+    /** Herkesi ekrana sigdirir; 10 sn sonra takip geri gelir. */
+    fun grubuGoster() {
+        val g = gm ?: return
+        val l = SesServisi.konumlar.value.values.map { it.nokta } + listOfNotNull(KonumTakip.benim.value)
+        if (l.isEmpty()) return
+        elleOynandi = System.currentTimeMillis() - 10_000
+        g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newCameraPosition(
+            com.google.android.gms.maps.model.CameraPosition.Builder(g.cameraPosition).tilt(0f).bearing(0f).build()))
+        gCizim.sinirlaGit(g, l, (60 * yogunluk).toInt())
+    }
+
+    private var navCizgi: com.google.android.gms.maps.model.Polyline? = null
+    private var navCizgiPlan: Navigasyon.Plan? = null
+
+    /** Navigasyon: sari kalin rota, kamera yonune doner ve yatar. true donerse kamera ayarlandi. */
+    private fun navCiz(g: com.google.android.gms.maps.GoogleMap, simdi: Long): Boolean {
+        val nd = Navigasyon.durum.value
+        if (nd == null) {
+            if (navCizgi != null) { navCizgi?.remove(); navCizgi = null; navCizgiPlan = null; ilkKamera = true }
+            return false
+        }
+        if (navCizgiPlan !== nd.plan) {
+            navCizgi?.remove()
+            navCizgi = g.addPolyline(com.google.android.gms.maps.model.PolylineOptions()
+                .addAll(nd.plan.cizgi.map { com.google.android.gms.maps.model.LatLng(it.lat, it.lon) })
+                .color(Color.parseColor("#FFC82E")).width(14 * yogunluk).zIndex(5f)
+                .startCap(com.google.android.gms.maps.model.RoundCap()).endCap(com.google.android.gms.maps.model.RoundCap())
+                .jointType(com.google.android.gms.maps.model.JointType.ROUND))
+            navCizgiPlan = nd.plan
+        }
+        if (simdi - elleOynandi < 20_000) return true
+        val ben = KonumTakip.benim.value ?: return true
+        val hiz = KonumTakip.hizKmh ?: 0f
+        val yakin = when { hiz > 90 -> 15.5f; hiz > 50 -> 16.5f; else -> 17.5f }
+        g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newCameraPosition(
+            com.google.android.gms.maps.model.CameraPosition.Builder()
+                .target(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon))
+                .zoom(yakin).tilt(55f).bearing(nd.yon).build()), 900, null)
+        return true
+    }
+
     private fun googleGuncelle() {
         val g = gm ?: return
         if (!calisiyor) return
         val simdi = System.currentTimeMillis()
-        if (simdi - gSon < 2500) return
+        if (simdi - gSon < if (Navigasyon.aktif()) 1000 else 2500) return
         gSon = simdi
         gCizim.guncelle(g)
+        if (navCiz(g, simdi)) return
         if (simdi - elleOynandi < 20_000) return
         val deneme = RotaDeneme.calisiyor.value
         val sim = if (deneme) SesServisi.konumlar.value.filterKeys { it.startsWith("sim-") }.values.map { it.nokta } else emptyList()

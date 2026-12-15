@@ -135,6 +135,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var sosDugme: TextView
     private lateinit var kisiCip: TextView
     private lateinit var rotaOlusturDugme: TextView
+    private lateinit var navKart: LinearLayout
+    private lateinit var navOk: TextView
+    private lateinit var navMesafe: TextView
+    private lateinit var navTalimat: TextView
+    private lateinit var navSonraki: TextView
+    private lateinit var navSes: TextView
+    private lateinit var navAlt: TextView
+    private lateinit var aramaSatiriV: View
     private lateinit var ortaAlan: FrameLayout
     private var anaHarita: AnaHarita? = null
     private var etkin = false
@@ -237,6 +245,47 @@ class MainActivity : ComponentActivity() {
         }.apply { tag = "yonetim"; visibility = View.GONE; contentDescription = "Arkadaşını davet et"; elevation = dp(4).toFloat() }
         aramaSatiri.addView(davetUst, LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginStart = dp(8) })
         ust.addView(aramaSatiri, olcu(DOLU, SAR))
+        aramaSatiriV = aramaSatiri
+        navKart = LinearLayout(this).apply {
+            tag = "navKart"
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(10), dp(12))
+            background = kutu(Color.parseColor("#F20B0B0D"), 22)
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+        }
+        navOk = yazi("⬆", 40f, SARI, kalin = true).apply { gravity = Gravity.CENTER }
+        navKart.addView(navOk, LinearLayout.LayoutParams(dp(56), SAR))
+        val navYazilar = dikey()
+        navMesafe = yazi("", 26f, BEYAZ, kalin = true)
+        navYazilar.addView(navMesafe)
+        navTalimat = yazi("", 14f, BEYAZ).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        navYazilar.addView(navTalimat)
+        navSonraki = yazi("", 11f, SOLUK).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        navYazilar.addView(navSonraki, olcu(DOLU, SAR, ust = 3))
+        navKart.addView(navYazilar, LinearLayout.LayoutParams(0, SAR, 1f).apply { marginStart = dp(6) })
+        val navDugmeler = dikey().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        navSes = yazi("🔇", 18f, BEYAZ).apply {
+            tag = "navSes"; gravity = Gravity.CENTER
+            background = basilir(daire(YUZEY2))
+            setOnClickListener {
+                val yeni = !Navigasyon.sesliMi(this@MainActivity)
+                Navigasyon.sesliAyarla(this@MainActivity, yeni)
+                text = if (yeni) "🔊" else "🔇"
+                uyar(if (yeni) "Sesli yönlendirme açık" else "Sesli yönlendirme kapalı")
+            }
+        }
+        navDugmeler.addView(navSes, LinearLayout.LayoutParams(dp(40), dp(40)))
+        navDugmeler.addView(yazi("✕", 18f, KIRMIZI, kalin = true).apply {
+            tag = "navBitir"; gravity = Gravity.CENTER
+            background = basilir(daire(KIRMIZI_SOLUK))
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Navigasyon bitsin mi?")
+                    .setPositiveButton("Bitir") { _, _ -> Navigasyon.bitir() }.setNegativeButton("Devam", null).show()
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { topMargin = dp(8) })
+        navKart.addView(navDugmeler, LinearLayout.LayoutParams(SAR, SAR))
+        ust.addView(navKart, olcu(DOLU, SAR))
 
         kisayolSatiri = LinearLayout(this).apply { tag = "kisayollar" }
         ust.addView(android.widget.HorizontalScrollView(this).apply {
@@ -250,7 +299,8 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setOnClickListener { startActivity(Intent(this@MainActivity, HaritaActivity::class.java)) }
+            setOnClickListener { grupRotasinaGit() }
+            setOnLongClickListener { startActivity(Intent(this@MainActivity, HaritaActivity::class.java)); true }
         }
         rotaSatiri = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
@@ -314,6 +364,9 @@ class MainActivity : ComponentActivity() {
         sag.addView(ikonDugme(R.drawable.i_harita, BEYAZ, Color.parseColor("#F2141417"), 44) { startActivity(Intent(this, HaritaActivity::class.java)) }
             .apply { tag = "haritaAc"; contentDescription = "Büyük harita"; elevation = dp(4).toFloat() },
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(10) })
+        sag.addView(ikonDugme(R.drawable.i_grup, BEYAZ, Color.parseColor("#F2141417"), 44) { anaHarita?.grubuGoster() }
+            .apply { tag = "grubuGoster"; contentDescription = "Grubu göster"; elevation = dp(4).toFloat() },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(10) })
         sagKatman = sag
         ana.addView(sag, FrameLayout.LayoutParams(SAR, SAR, Gravity.END or Gravity.TOP).apply { setMargins(0, dp(150), dp(12), 0) })
 
@@ -329,6 +382,8 @@ class MainActivity : ComponentActivity() {
             isClickable = true
         }
         panel.addView(View(this).apply { background = kutu(CIZGI, 99) }, LinearLayout.LayoutParams(dp(36), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
+        navAlt = yazi("", 17f, SARI, kalin = true).apply { tag = "navAlt"; visibility = View.GONE }
+        panel.addView(navAlt, olcu(DOLU, SAR).apply { bottomMargin = dp(8) })
         val odaSatir = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val odaYazilar = dikey()
         hat = yazi("", 10f, SARI, kalin = true).apply { tag = "hat"; letterSpacing = 0.14f }
@@ -543,6 +598,8 @@ class MainActivity : ComponentActivity() {
                 }
                 launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it); if (!gerideCubuk.isPressed) gerideCubuk.progress = (it.geride - 100) / 50 } }
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
+                launch { Navigasyon.durum.collect { navGoster(it) } }
+                launch { Navigasyon.hata.collect { h -> if (h != null) { uyar(h); Navigasyon.hata.value = null } } }
                 launch { SesServisi.gelenMesaj.collect { m -> mesajGoster(m) } }
                 launch { SesServisi.baslaMesaji.collect { b -> baslaGoster(b) } }
                 launch {
@@ -1185,14 +1242,14 @@ class MainActivity : ComponentActivity() {
 
     private fun rotaSeridiYenile() {
         val r = SesServisi.rota.value
-        if (::kisayolSatiri.isInitialized) kisayolSatiri.visibility = if (r == null && karsilama.visibility != View.VISIBLE) View.VISIBLE else View.GONE
-        if (r == null) { rotaSatiri.visibility = View.GONE; return }
+        if (::kisayolSatiri.isInitialized) kisayolSatiri.visibility = if (r == null && karsilama.visibility != View.VISIBLE && !Navigasyon.aktif()) View.VISIBLE else View.GONE
+        if (r == null || Navigasyon.aktif()) { rotaSatiri.visibility = View.GONE; return }
         val d = SesServisi.durum.value
         rotaBitir.visibility = if (d.yonetebilir && d.bagli) View.VISIBLE else View.GONE
         rotaSatiri.visibility = View.VISIBLE
         val ben = KonumTakip.benim.value
         val sd = if (ben != null) Rota.sonrakiDurak(r, ben) else null
-        rotaSerit.text = if (sd != null) "${Rota.mesafeMetni(sd.metre)} · ${sd.ad}\nsonraki durak · ${r.ad}" else "${r.ad}\n${Rota.mesafeMetni(r.uzunluk)} · haritayı aç"
+        rotaSerit.text = if (sd != null) "${Rota.mesafeMetni(sd.metre)} · ${sd.ad}\n${r.ad} · ▶ dokun, navigasyonu başlat" else "${r.ad} · ${Rota.mesafeMetni(r.uzunluk)}\n▶ dokun, navigasyonu başlat"
         rotaSerit.visibility = View.VISIBLE
     }
 
@@ -1616,7 +1673,7 @@ class MainActivity : ComponentActivity() {
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
         kisiCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         rotaOlusturDugme.visibility = if (d.bagli && d.yonetebilir && SesServisi.rota.value == null) View.VISIBLE else View.GONE
-        kisayolSatiri.visibility = if (hosgeldin || SesServisi.rota.value != null) View.GONE else View.VISIBLE
+        kisayolSatiri.visibility = if (hosgeldin || SesServisi.rota.value != null || Navigasyon.aktif()) View.GONE else View.VISIBLE
 
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
         buyukAd.text = when {
@@ -2284,6 +2341,40 @@ class MainActivity : ComponentActivity() {
         AramaPenceresi.sonlar(this).firstOrNull()?.let { y ->
             cip("🕘  ${y.ad.take(18)}", "kisayolSon") { AramaPenceresi.hedefSecildi(this, lifecycleScope, y) { aramaBitti() } }
         }
+    }
+
+    /** Gruba gonderilmis rotanin son duragina, ara duraklardan gecerek navigasyon. */
+    private fun grupRotasinaGit() {
+        val r = SesServisi.rota.value ?: return
+        if (Navigasyon.aktif()) return startActivity(Intent(this, HaritaActivity::class.java))
+        val ben = KonumTakip.benim.value
+        val ara = r.duraklar.drop(1).dropLast(1).filter { ben == null || Rota.mesafe(it, ben) > 150 }
+        uyar("Rota hesaplanıyor…")
+        Navigasyon.baslat(this, r.duraklar.last(), Rota.durakAdi(r, r.duraklar.size - 1), ara)
+    }
+
+    private fun navGoster(d: Navigasyon.Durum?) {
+        val aktif = d != null
+        navKart.visibility = if (aktif) View.VISIBLE else View.GONE
+        aramaSatiriV.visibility = if (aktif) View.GONE else View.VISIBLE
+        navAlt.visibility = if (aktif) View.VISIBLE else View.GONE
+        if (aktif) { kisayolSatiri.visibility = View.GONE; rotaSatiri.visibility = View.GONE } else { rotaSeridiYenile(); kisayollariYaz() }
+        if (d == null) return
+        navSes.text = if (Navigasyon.sesliMi(this)) "🔊" else "🔇"
+        if (d.hesaplaniyor) {
+            navOk.text = "⟳"; navMesafe.text = "Hesaplanıyor"; navTalimat.text = "Rota yeniden hesaplanıyor…"; navSonraki.text = ""
+        } else if (!d.rotadan) {
+            navOk.text = "⚠"; navMesafe.text = "Rotadan çıktın"; navTalimat.text = "Yeni rota birkaç saniyede gelecek"; navSonraki.text = ""
+        } else {
+            navOk.text = Navigasyon.ok(d.adim?.manevra)
+            navMesafe.text = Rota.mesafeMetni(d.donuseM)
+            navTalimat.text = d.adim?.talimat.orEmpty()
+            navSonraki.text = d.sonraki?.let { "Sonra: ${Navigasyon.ok(it.manevra)} ${it.talimat}" }.orEmpty()
+        }
+        val varis = java.text.SimpleDateFormat("HH:mm", java.util.Locale("tr")).format(java.util.Date(System.currentTimeMillis() + d.kalanSn * 1000L))
+        val sa = d.kalanSn / 3600; val dk = (d.kalanSn % 3600) / 60
+        val sure = if (sa > 0) "$sa sa $dk dk" else "$dk dk"
+        navAlt.text = "$varis varış  ·  $sure  ·  ${Rota.mesafeMetni(d.kalanM)}"
     }
 
     private fun aramaBitti() {

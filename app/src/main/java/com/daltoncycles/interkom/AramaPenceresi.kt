@@ -167,6 +167,10 @@ object AramaPenceresi {
         val ben = KonumTakip.benim.value
         val mesafe = ben?.let { Rota.mesafeMetni(Rota.mesafe(it, y.nokta)) + " uzakta" } ?: ""
         val secenekler = mutableListOf<Pair<String, () -> Unit>>()
+        secenekler += "▶  Navigasyonu başlat" to {
+            Toast.makeText(a, "Rota hesaplanıyor…", Toast.LENGTH_SHORT).show()
+            Navigasyon.baslat(a, y.nokta, y.ad)
+        }
         if (d.bagli && d.yonetebilir) secenekler += "🗺  Rota oluştur ve gruba gönder" to {
             if (ben == null) Toast.makeText(a, "Konumun henüz bulunamadı, biraz bekle", Toast.LENGTH_LONG).show()
             else kapsam.launch {
