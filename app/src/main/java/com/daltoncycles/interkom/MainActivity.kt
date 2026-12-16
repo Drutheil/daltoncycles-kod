@@ -1351,7 +1351,7 @@ class MainActivity : ComponentActivity() {
     private fun davetSayfasi() = sayfa("Arkadaşını davet et").apply {
         davetForm = dikey()
         davetForm.addView(
-            yazi("Adını yaz, ona özel bir davet oluşur. Sonra 3 mesajı sırayla WhatsApp'tan gönderirsin.", 14f, SOLUK)
+            yazi("Adını yaz, ona özel davet kodu oluşur, WhatsApp'tan gönderirsin.", 14f, SOLUK)
                 .apply { setLineSpacing(0f, 1.2f) },
             olcu(DOLU, SAR, ust = 8),
         )
@@ -1370,28 +1370,43 @@ class MainActivity : ComponentActivity() {
         ySatir.addView(yetkiliSec)
         davetForm.addView(ySatir, olcu(DOLU, SAR, ust = 14))
         davetForm.addView(dugme("Davet oluştur", SARI, KOYU, 16f) { davetOlustur() }.apply { tag = "davetUret" }, olcu(DOLU, dp(54), ust = 14))
+        // Google Play linki: yazilirsa davet mesajina eklenir, bossa sadece kod gider
+        val kp = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
+        davetForm.addView(etiket("GOOGLE PLAY LİNKİ"), olcu(DOLU, SAR, ust = 22))
+        davetForm.addView(android.widget.EditText(context).apply {
+            tag = "playLinki"
+            hint = "Boş bırakırsan sadece davet kodu gider"
+            setText(kp.getString(PLAY_LINKI, ""))
+            setTextColor(BEYAZ); setHintTextColor(SOLUK); textSize = 14f
+            background = kutu(YUZEY2, 14); setPadding(dp(14), dp(12), dp(14), dp(12))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { kp.edit().putString(PLAY_LINKI, e.toString().trim()).apply() }
+            })
+        }, olcu(DOLU, SAR, ust = 8))
         addView(davetForm)
 
         // Davet olusunca: 3 mesaji sirayla gonderme adimlari
         davetAdimlar = dikey().apply { visibility = View.GONE }
         davetKimYazi = yazi("", 14f, SOLUK).apply { setLineSpacing(0f, 1.2f) }
         davetAdimlar.addView(davetKimYazi, olcu(DOLU, SAR, ust = 8))
-        val basliklar = listOf("1. Merhaba ve indirme linki", "2. Davet kodu", "3. Kurulum videosu")
         davetAdimDugmeleri.clear()
-        basliklar.forEachIndexed { i, b ->
-            val d = dugme(b, YUZEY2, BEYAZ, 15f) { davetAdimGonder(i) }.apply {
-                tag = "davetAdim${i + 1}"
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(18), 0, dp(18), 0)
-            }
-            davetAdimDugmeleri += d
-        }
         davetAdimlar.addView(
-            dugme("📲  WhatsApp'ta gönder", SARI, KOYU, 17f) { davetHepsiniGonder() }.apply { tag = "davetWhatsapp" },
+            dugme("📲  WhatsApp'ta gönder", SARI, KOYU, 17f) {
+                davetSiradaki = -1
+                whatsappaGonder(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, davetMesajlari.firstOrNull().orEmpty()))
+            }.apply { tag = "davetWhatsapp" },
             olcu(DOLU, dp(58), ust = 16),
         )
-        davetAdimlar.addView(yazi("Tek tek göndermek istersen:", 12f, SOLUK), olcu(DOLU, SAR, ust = 16))
-        davetAdimDugmeleri.forEachIndexed { i, d -> davetAdimlar.addView(d, olcu(DOLU, dp(48), ust = if (i == 0) 8 else 8)) }
+        davetAdimlar.addView(
+            dugme("📋  Kodu kopyala", YUZEY2, BEYAZ, 15f) {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("davet", lastDavet.orEmpty()))
+                uyar("Davet kodu kopyalandı")
+            }.apply { tag = "davetKopyala" },
+            olcu(DOLU, dp(48), ust = 8),
+        )
         davetAdimlar.addView(dugme("Bitti", YUZEY, SOLUK, 15f) { sayfaKapat() }.apply { tag = "davetBitti" }, olcu(DOLU, dp(46), ust = 14))
         addView(davetAdimlar)
     }
@@ -2044,19 +2059,14 @@ class MainActivity : ComponentActivity() {
         if (kim.isEmpty()) return uyar("Önce arkadaşının adını yaz")
         val yetkili = yetkiliSec.isChecked
         val kod = g.davetUret(kim, yetkili, null)
-        davetMesajlari = listOf(
-            "Merhaba $kim! 🏍️ Daltoncycles programını indirmek için linke tıkla:\n$INDIRME\n\n" +
-                "Sonra aşağıdaki davet koduna uzun basıp kopyala. Nasıl yapılacağı videoda anlatılıyor.\n\n" +
-                "⏰ Davet kodu 12 saat geçerli ve sadece bir kez kullanılabilir.",
-            kod,
-            "",
-        )
+        val play = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getString(PLAY_LINKI, "").orEmpty().trim()
+        davetMesajlari = listOf(if (play.isNotEmpty()) "Daltoncycles'ı indir:\n$play\n\nDavet kodun:\n$kod" else kod)
         lastDavet = kod
         davetKisi = null
         davetAd.setText("")
         yetkiliSec.isChecked = false
         davetGonderildi.fill(false)
-        davetKimYazi.text = "$kim için davet hazır. Aşağıdaki düğmeye bas, $kim'i seç. WhatsApp 3 kez açılır: merhaba ve link, davet kodu, video. Her seferinde sadece Gönder'e bas."
+        davetKimYazi.text = "$kim için davet kodu hazır (12 saat geçerli, tek kullanımlık). WhatsApp'ta gönder'e bas, $kim'i seç."
         davetForm.visibility = View.GONE
         davetAdimlar.visibility = View.VISIBLE
         davetAdimlariGoster()
@@ -2742,6 +2752,7 @@ class MainActivity : ComponentActivity() {
         const val DOLU = LinearLayout.LayoutParams.MATCH_PARENT
         const val SAR = LinearLayout.LayoutParams.WRAP_CONTENT
 
+        const val PLAY_LINKI = "playLinki"
         const val INDIRME = "https://github.com/Drutheil/daltoncycles-surum/releases/latest/download/daltoncycles.apk"
 
         /** Testler icin: son olusturulan davet mesaji. */
