@@ -687,11 +687,6 @@ class MainActivity : ComponentActivity() {
         // Harita
         val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
         addView(etiket("SÜRÜŞ VE HARİTA"), olcu(DOLU, SAR, ust = 22))
-        addView(anahtarSatiri("Yolcuyum", "Konumum paylaşılmasın, haritada görünmeyeyim", "yolcu",
-            k.getBoolean(SesServisi.YOLCU, false)) { a ->
-            k.edit().putBoolean(SesServisi.YOLCU, a).apply()
-            uyar(if (a) "Konumun paylaşılmıyor, haritada görünmüyorsun" else "Konumun gruptakilere gösteriliyor")
-        }, olcu(DOLU, SAR, ust = 8))
         addView(anahtarSatiri("Ana ekranda harita", "Bağlıyken ana ekranın ortasında seni ve grubu gösteren sürüş haritası",
             "anaHaritaAcik", k.getBoolean(ANA_HARITA, true)) { a -> k.edit().putBoolean(ANA_HARITA, a).apply(); goster(SesServisi.durum.value) }, olcu(DOLU, SAR, ust = 12))
         addView(dugme("🗺  Rotalarım (favoriler ve geçmiş)", YUZEY, BEYAZ, 14f) { RotaIsleri.listeGoster(this@MainActivity, lifecycleScope) }
@@ -1401,12 +1396,12 @@ class MainActivity : ComponentActivity() {
         addView(davetAdimlar)
     }
 
-    private fun kisiSayfasi() = sayfa("Odadakiler").apply {
+    private fun kisiSayfasi() = sayfa("Grup").apply {
         kisiBaslik = getChildAt(1) as TextView
-        radar = GrupRadari(context).apply { tag = "grupRadari" }
-        addView(radar, LinearLayout.LayoutParams(DOLU, dp(300)).apply { topMargin = dp(6) })
+        radar = GrupRadari(context).apply { tag = "grupRadari"; visibility = View.GONE }
+        addView(radar, LinearLayout.LayoutParams(DOLU, dp(1)))
         kisiListe = dikey()
-        addView(kisiListe, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(6) })
+        addView(kisiListe, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(4) })
     }
 
     // ---------- Alt menu ----------
@@ -1712,46 +1707,133 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun kisileriGoster(kisiler: List<Kisi>, yonetebilir: Boolean, benYonetici: Boolean) {
-        kisiBaslik.text = if (kisiler.isEmpty()) "Odadakiler" else "Odadakiler · ${kisiler.size}"
+        val r = SesServisi.rota.value
+        val odaAd = if (Odalar.rotadaMi()) (r?.ad ?: "Rota odası") else "Geyik odası"
+        kisiBaslik.text = "Grup"
         kisiListe.removeAllViews()
-        for (k in kisiler) {
-            val satir = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
-            val harf = yazi(k.ad.take(1).uppercase(), 16f, if (k.konusuyor) KOYU else BEYAZ, kalin = true).apply {
-                gravity = Gravity.CENTER
-                background = daire(if (k.konusuyor) SARI else YUZEY2)
-            }
-            satir.addView(harf, LinearLayout.LayoutParams(dp(40), dp(40)))
-            val isim = dikey().apply { setPadding(dp(14), 0, 0, 0) }
-            isim.addView(yazi(if (k.ben) "${k.ad} (sen)" else k.ad, 16f, BEYAZ))
-            val alt = listOfNotNull(
-                if (k.yonetici) "yönetici" else if (k.yetkili) "yetkili" else null,
-                if (k.konusuyor) "konuşuyor" else if (k.sesKapali) "mikrofon kapalı" else null,
-            ).joinToString(" · ")
-            if (alt.isNotEmpty()) isim.addView(yazi(alt, 12f, if (k.konusuyor) SARI else SOLUK))
-            satir.addView(isim, LinearLayout.LayoutParams(0, SAR, 1f))
-            if (!k.ben) {
-                val fisildiyor = SesServisi.fisilti.value?.kimlik == k.kimlik
-                satir.addView(
-                    kucukDugme(if (fisildiyor) "Bitir" else "Fısılda", if (fisildiyor) KOYU else BEYAZ, if (fisildiyor) Color.parseColor("#B99BFF") else YUZEY2) {
-                        if (fisildiyor) komut(SesServisi.FISILTI_BITIR)
-                        else startService(Intent(this, SesServisi::class.java).setAction(SesServisi.FISILDA).putExtra("kimlik", k.kimlik))
-                        sayfaKapat()
-                    }.apply { tag = "fisilda-${k.ad}" },
-                    LinearLayout.LayoutParams(SAR, dp(36)).apply { marginEnd = dp(8) },
-                )
-            }
-            if (yonetebilir && !k.ben && (benYonetici || !k.yonetici)) {
-                satir.addView(
-                    kucukDugme("Sustur", BEYAZ, YUZEY2) { yonet(SesServisi.SUSTUR, k) }.apply { tag = "sustur-${k.ad}" },
-                    LinearLayout.LayoutParams(SAR, dp(36)),
-                )
-                satir.addView(
-                    kucukDugme("Çıkar", KIRMIZI, KIRMIZI_SOLUK) { cikarSor(k) }.apply { tag = "cikar-${k.ad}" },
-                    LinearLayout.LayoutParams(SAR, dp(36)).apply { marginStart = dp(8) },
-                )
-            }
-            kisiListe.addView(satir, olcu(DOLU, SAR))
+        val konumlar = SesServisi.konumlar.value
+        val simdi = System.currentTimeMillis()
+        val ben = KonumTakip.benim.value
+        val yolcuyum = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
+        fun konumu(k: Kisi) = konumlar[k.kimlik]?.takeIf { simdi - it.zaman < 5 * 60_000 }
+        fun surucu(k: Kisi) = if (k.ben) !yolcuyum else konumu(k) != null
+
+        // Ust ozet karti
+        val ozet = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = kutu(YUZEY, 18)
         }
+        val oy = dikey()
+        oy.addView(yazi(odaAd, 18f, BEYAZ, kalin = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        val surucuSay = kisiler.count { surucu(it) }
+        oy.addView(yazi("${kisiler.size} kişi bağlı · $surucuSay sürücü · ${kisiler.size - surucuSay} yolcu", 13f, SOLUK), olcu(DOLU, SAR, ust = 2))
+        ozet.addView(oy, LinearLayout.LayoutParams(0, SAR, 1f))
+        ozet.addView(yazi("● CANLI", 11f, if (kisiler.isNotEmpty()) YESIL else SOLUK, kalin = true))
+        kisiListe.addView(ozet, olcu(DOLU, SAR, ust = 4))
+
+        if (kisiler.isEmpty()) {
+            kisiListe.addView(yazi("Kimse bağlı değil. Bağlanınca grup burada görünür.", 14f, SOLUK).apply { gravity = Gravity.CENTER },
+                olcu(DOLU, SAR, ust = 30))
+        }
+
+        fun satirKur(k: Kisi): View {
+            val kart = LinearLayout(this).apply {
+                tag = "kisi-${k.ad}"
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(8), dp(10))
+            }
+            // Avatar: konusan sari halkali
+            val renkler = intArrayOf(SARI, YESIL, Color.parseColor("#5BC0EB"), Color.parseColor("#FF8C42"), Color.parseColor("#B99BFF"), Color.parseColor("#F5F5F7"))
+            val renk = if (surucu(k)) renkler[Math.abs(k.ad.hashCode()) % renkler.size] else Color.parseColor("#5E6170")
+            val avatar = yazi(k.ad.take(1).uppercase(java.util.Locale("tr")), 17f, KOYU, kalin = true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL; setColor(renk)
+                    if (k.konusuyor) setStroke(dp(3), SARI)
+                }
+            }
+            kart.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
+            val orta = dikey().apply { setPadding(dp(12), 0, dp(6), 0) }
+            val adSatir = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            adSatir.addView(yazi(k.ad, 16f, BEYAZ, kalin = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+                LinearLayout.LayoutParams(SAR, SAR, 0f))
+            fun rozet(m: String, zemin: Int, yz: Int) = adSatir.addView(yazi(m, 10f, yz, kalin = true).apply {
+                setPadding(dp(6), dp(2), dp(6), dp(2)); background = kutu(zemin, 6)
+            }, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(6) })
+            if (k.ben) rozet("SEN", YUZEY2, BEYAZ)
+            if (r != null && r.liderAd == k.ad) rozet("KAPTAN", SARI, KOYU)
+            else if (k.yonetici) rozet("YÖNETİCİ", SARI_SOLUK, SARI)
+            else if (k.yetkili) rozet("YETKİLİ", SARI_SOLUK, SARI)
+            orta.addView(adSatir)
+            val kn = konumu(k)
+            val durum = when {
+                k.konusuyor -> "🎙 konuşuyor"
+                k.sesKapali -> "🔇 mikrofon kapalı"
+                k.ben -> if (yolcuyum) "yolcu · haritada görünmüyorsun" else "sürücü"
+                kn != null && ben != null -> "${Rota.mesafeMetni(Rota.mesafe(ben, kn.nokta))} uzakta" + if (kn.hiz >= 5f) " · ${kn.hiz.toInt()} km/s" else ""
+                kn != null -> "haritada"
+                else -> "yolcu · konum yok"
+            }
+            orta.addView(yazi(durum, 12f, if (k.konusuyor) SARI else SOLUK), olcu(DOLU, SAR, ust = 2))
+            kart.addView(orta, LinearLayout.LayoutParams(0, SAR, 1f))
+            if (!k.ben) {
+                kart.addView(yazi("⋯", 22f, BEYAZ, kalin = true).apply {
+                    tag = "kisiMenu-${k.ad}"
+                    gravity = Gravity.CENTER
+                    background = basilir(daire(YUZEY2))
+                    setOnClickListener { kisiMenusu(k, yonetebilir, benYonetici) }
+                }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
+            return kart
+        }
+
+        fun bolum(baslik: String, l: List<Kisi>) {
+            if (l.isEmpty()) return
+            kisiListe.addView(etiket("$baslik · ${l.size}"), olcu(DOLU, SAR, ust = 18))
+            val kutu = dikey().apply { background = kutu(YUZEY, 18) }
+            l.forEachIndexed { i, k ->
+                if (i > 0) kutu.addView(View(this).apply { setBackgroundColor(CIZGI) }, LinearLayout.LayoutParams(DOLU, 1).apply { marginStart = dp(68) })
+                kutu.addView(satirKur(k), olcu(DOLU, SAR))
+            }
+            kisiListe.addView(kutu, olcu(DOLU, SAR, ust = 8))
+        }
+        val sirali = kisiler.sortedWith(compareByDescending<Kisi> { it.ben }.thenByDescending { it.konusuyor }.thenBy { k ->
+            konumu(k)?.let { kn -> ben?.let { Rota.mesafe(it, kn.nokta) } } ?: Double.MAX_VALUE
+        })
+        bolum("SÜRÜCÜLER", sirali.filter { surucu(it) })
+        bolum("YOLCULAR", sirali.filter { !surucu(it) })
+
+        if (yonetebilir) {
+            kisiListe.addView(dugme("＋  Arkadaşını davet et", SARI_SOLUK, SARI, 15f) {
+                davetForm.visibility = View.VISIBLE
+                davetAdimlar.visibility = View.GONE
+                sayfaAc(davetSayfa)
+            }.apply { tag = "grupDavet" }, olcu(DOLU, dp(50), ust = 18))
+        }
+    }
+
+    /** Kisi satirindaki ⋯ : fisilda, haritada goster, sustur, cikar. */
+    private fun kisiMenusu(k: Kisi, yonetebilir: Boolean, benYonetici: Boolean) {
+        val secenekler = mutableListOf<Pair<String, () -> Unit>>()
+        val fisildiyor = SesServisi.fisilti.value?.kimlik == k.kimlik
+        secenekler += (if (fisildiyor) "🤫  Fısıltıyı bitir" else "🤫  Sadece ona fısılda") to {
+            if (fisildiyor) komut(SesServisi.FISILTI_BITIR)
+            else startService(Intent(this, SesServisi::class.java).setAction(SesServisi.FISILDA).putExtra("kimlik", k.kimlik))
+            sayfaKapat()
+        }
+        if (SesServisi.konumlar.value[k.kimlik] != null) secenekler += "🗺  Haritada göster" to {
+            sayfaKapat(); startActivity(Intent(this, HaritaActivity::class.java))
+        }
+        if (yonetebilir && (benYonetici || !k.yonetici)) {
+            secenekler += "🔇  Mikrofonunu kapat" to { yonet(SesServisi.SUSTUR, k) }
+            secenekler += "⛔  Gruptan çıkar" to { cikarSor(k) }
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(k.ad)
+            .setItems(secenekler.map { it.first }.toTypedArray()) { _, i -> secenekler[i].second() }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     // ---------- Yonetici girisi ----------
@@ -2274,7 +2356,8 @@ class MainActivity : ComponentActivity() {
             return uyar("Önce adını yaz")
         }
         kaydet()
-        if (!rolSecildi) return rolSor()
+        if (!rolSecildi && Odalar.rotadaMi()) return rolSor()
+        if (!Odalar.rotadaMi()) getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putBoolean(SesServisi.YOLCU, false).apply()
         rolSecildi = false
         val izinler = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 31) izinler += Manifest.permission.BLUETOOTH_CONNECT
@@ -2348,13 +2431,103 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val sonuc = withContext(Dispatchers.IO) { Yol.hazirla(metin, ben?.kimlik.orEmpty(), ad.deger()) }
             val r = sonuc.rota ?: return@launch uyar(sonuc.hata ?: "Linkte rota bulunamadı")
+            if (!sonuc.yolaOturdu) uyar("Yol bulunamadı, duraklar düz çizgiyle birleşti")
+            rotaAyarPenceresi(r)
+        }
+    }
+
+    /** Rota linkinden sonra: rotaya ozel, herkes icin gecerli ayarlar. */
+    private fun rotaAyarPenceresi(r: RotaBilgisi) {
+        var ay = r.ayar
+        val govde = dikey().apply { setPadding(dp(18), dp(18), dp(18), dp(18)) }
+        govde.addView(yazi("Rota ayarları", 22f, BEYAZ, kalin = true))
+        govde.addView(yazi("${Rota.mesafeMetni(r.uzunluk)} · ${r.duraklar.size} durak · bu ayarlar rotadaki herkes için geçerli", 13f, SOLUK), olcu(DOLU, SAR, ust = 4))
+        fun girdi(ipucu: String, deger: String, etiketi: String) = android.widget.EditText(this).apply {
+            tag = etiketi; hint = ipucu; setText(deger)
+            setTextColor(BEYAZ); setHintTextColor(SOLUK); textSize = 16f
+            background = kutu(YUZEY, 14); setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val adAlan = girdi("Rota adı", r.ad, "rotaAdi")
+        govde.addView(adAlan, olcu(DOLU, SAR, ust = 16))
+        val aciklamaAlan = girdi("Kısaca açıkla (buluşma yeri, mola…)", ay.aciklama, "rotaAciklama")
+        govde.addView(aciklamaAlan, olcu(DOLU, SAR, ust = 8))
+
+        // Anlik / Planli
+        fun secmeli(secenekler: List<String>, secili: Int, etiketi: String, sec: (Int) -> Unit): LinearLayout {
+            val sat = LinearLayout(this).apply { tag = etiketi; background = kutu(YUZEY, 14); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+            val gozler = secenekler.mapIndexed { i, m ->
+                yazi(m, 14f, BEYAZ, kalin = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) }
+                    .also { sat.addView(it, LinearLayout.LayoutParams(0, SAR, 1f)) }
+            }
+            fun boya(sec: Int) = gozler.forEachIndexed { i, t ->
+                t.background = if (i == sec) kutu(SARI, 11) else null
+                t.setTextColor(if (i == sec) KOYU else BEYAZ)
+            }
+            boya(secili)
+            gozler.forEachIndexed { i, t -> t.setOnClickListener { boya(i); sec(i) } }
+            return sat
+        }
+        val saatYazi = yazi("", 13f, SARI).apply { visibility = View.GONE }
+        fun saatYaz() { saatYazi.text = if (ay.saat > 0) "Buluşma: " + java.text.SimpleDateFormat("d MMMM EEEE HH:mm", java.util.Locale("tr")).format(java.util.Date(ay.saat)) else "" }
+        govde.addView(etiket("NE ZAMAN"), olcu(DOLU, SAR, ust = 18))
+        govde.addView(secmeli(listOf("Şimdi", "Planlı"), if (ay.saat > 0) 1 else 0, "rotaZaman") { i ->
+            if (i == 0) { ay = ay.copy(saat = 0); saatYazi.visibility = View.GONE }
+            else {
+                val c = java.util.Calendar.getInstance()
+                android.app.DatePickerDialog(this, { _, y, m, g ->
+                    android.app.TimePickerDialog(this, { _, sa, dk ->
+                        c.set(y, m, g, sa, dk, 0)
+                        ay = ay.copy(saat = c.timeInMillis); saatYaz(); saatYazi.visibility = View.VISIBLE
+                    }, 9, 0, true).show()
+                }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
+            }
+        }, olcu(DOLU, SAR, ust = 8))
+        govde.addView(saatYazi, olcu(DOLU, SAR, ust = 6))
+
+        // Kurallar
+        govde.addView(etiket("ROTADA NELER OLSUN"), olcu(DOLU, SAR, ust = 18))
+        val kurallar = dikey().apply { background = kutu(YUZEY, 18); setPadding(dp(14), dp(4), dp(14), dp(8)) }
+        fun kural(baslik: String, alt: String, etiketi: String, acik: Boolean, deg: (Boolean) -> Unit) =
+            kurallar.addView(anahtarSatiri(baslik, alt, etiketi, acik, deg), olcu(DOLU, SAR, ust = 10))
+        kural("📍 Konum takibi", "Sürücüler haritada görünür. Kapalıysa kimsenin konumu paylaşılmaz.", "kuralKonum", ay.konum) { ay = ay.copy(konum = it) }
+        kural("📷 Radar uyarısı", "Radar ve EDS noktalarına yaklaşınca söyler", "kuralRadar", ay.radar) { ay = ay.copy(radar = it) }
+        kural("🚦 Hız sınırı uyarısı", "Yolun hız sınırını aşınca söyler", "kuralHiz", ay.hiz) { ay = ay.copy(hiz = it) }
+        kural("🌧 Hava durumu uyarısı", "İleride yağmur, rüzgar, sis varsa söyler", "kuralHava", ay.hava) { ay = ay.copy(hava = it) }
+        kural("💥 Kaza uyarısı", "Sert darbede gruba konumla haber verir", "kuralKaza", ay.kaza) { ay = ay.copy(kaza = it) }
+        govde.addView(kurallar, olcu(DOLU, SAR, ust = 8))
+        govde.addView(etiket("GERİDE KALMA UYARISI"), olcu(DOLU, SAR, ust = 18))
+        val gerideler = listOf(0, 500, 1000, 3000)
+        govde.addView(secmeli(listOf("Kapalı", "500 m", "1 km", "3 km"), gerideler.indexOf(ay.geride).coerceAtLeast(0), "kuralGeride") { i ->
+            ay = ay.copy(geride = gerideler[i])
+        }, olcu(DOLU, SAR, ust = 8))
+
+        var pencere: android.app.AlertDialog? = null
+        govde.addView(dugme("Oluştur ve herkese gönder", SARI, KOYU, 17f) {
+            val son = r.copy(ad = adAlan.text.toString().trim().ifEmpty { r.ad }, ayar = ay.copy(aciklama = aciklamaAlan.text.toString().trim()))
+            pencere?.dismiss()
+            rotaGonder(son)
+        }.apply { tag = "rotaOlusturGonder" }, olcu(DOLU, dp(54), ust = 22))
+        govde.addView(dugme("Vazgeç", YUZEY, BEYAZ, 15f) { pencere?.dismiss() }.apply { tag = "rotaVazgec" }, olcu(DOLU, dp(46), ust = 8))
+
+        pencere = android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+            .setView(android.widget.ScrollView(this).apply { addView(govde) })
+            .create()
+        pencere.setOnShowListener {
+            pencere?.window?.let { w ->
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ZEMIN))
+                w.setLayout(DOLU, DOLU)
+                w.decorView.sistemBosluguVer()
+            }
+        }
+        pencere.show()
+    }
+
+    private fun rotaGonder(r: RotaBilgisi) {
+        lifecycleScope.launch {
             val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@MainActivity) { it.copy(rota = r) } }
-            uyar(when {
-                hata != null -> "Olmadı: $hata"
-                sonuc.yolaOturdu -> "Rota herkese gönderildi"
-                else -> "Rota gönderildi (yol bulunamadı, duraklar düz çizgiyle birleşti)"
-            })
-            if (hata == null && !Odalar.rotadaMi()) {
+            if (hata != null) return@launch uyar("Olmadı: $hata")
+            uyar("Rota herkese gönderildi")
+            if (!Odalar.rotadaMi()) {
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Rota odasına geçelim mi?")
                     .setMessage("Gruba \"Katıl\" bildirimi gitti. Sen de rotanın ses odasına geç, katılanlarla orada konuş.")

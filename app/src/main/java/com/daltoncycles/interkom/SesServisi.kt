@@ -617,7 +617,10 @@ class SesServisi : Service() {
         val n = Notification.Builder(this, "rota")
             .setSmallIcon(R.drawable.ikon)
             .setContentTitle("${r.liderAd.ifBlank { "Yönetici" }} rota paylaştı: ${r.ad}")
-            .setContentText("${Rota.mesafeMetni(r.uzunluk)} · Katılınca rotanın ses odasına geçersin")
+            .setContentText(listOfNotNull(
+                r.ayar.saat.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("d MMM EEE HH:mm", java.util.Locale("tr")).format(java.util.Date(it)) },
+                Rota.mesafeMetni(r.uzunluk), r.ayar.aciklama.ifBlank { null },
+            ).joinToString(" · "))
             .setAutoCancel(true)
             .setContentIntent(niyet(false, 61))
             .addAction(eylem("🏍 Sürücü olarak katıl", niyet(false, 62)))
@@ -883,7 +886,9 @@ class SesServisi : Service() {
     private fun gerideBak(o: Room, n: Nokta, gk: GerideKontrol) {
         if (benLider()) return
         // Liderin belirledigi mesafe (oda bilgisinde herkese gelir), aninda gecerli
-        val e = odaBilgisi.value.geride.coerceIn(100, 1000).toDouble()
+        val ra = rotaAyari()
+        if (ra != null && ra.geride <= 0) return
+        val e = (ra?.geride ?: odaBilgisi.value.geride).coerceIn(100, 3000).toDouble()
         gk.esik = e; gk.geriDonus = e * 0.5
         onKontrol.esik = e; onKontrol.geriDonus = e * 0.5
         val r = rota.value
@@ -1188,7 +1193,7 @@ class SesServisi : Service() {
     private var prova = false
     private var yardim = false
 
-    private fun kazaAcik() = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(KAZA_ACIK, true)
+    private fun kazaAcik() = rotaAyari()?.kaza ?: getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(KAZA_ACIK, true)
 
     /** Ivme olcer + GPS hizi ile kaza izler. Servis acik kaldikca (baglanti kopsa da) calisir. */
     private suspend fun kazaIzle() {
@@ -1539,7 +1544,8 @@ class SesServisi : Service() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(KAZA_BILDIRIM)
     }
 
-    private fun yolcuMu() = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(YOLCU, false)
+    // Rotada konum takibi kapaliysa herkes yolcu gibi: konum gitmez
+    private fun yolcuMu() = rotaAyari()?.konum == false || getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(YOLCU, false)
 
     /**
      * Yolcu degilse konumunu 2,5 saniyede bir odaya gonderir.
@@ -1549,7 +1555,7 @@ class SesServisi : Service() {
         var basladi = false
         var sonGonderim = 0L
         var sonGeride = 0L
-        val gerideEsik = odaBilgisi.value.geride.coerceIn(100, 1000).toDouble()
+        val gerideEsik = (rotaAyari()?.geride?.takeIf { it > 0 } ?: odaBilgisi.value.geride).coerceIn(100, 3000).toDouble()
         val gk = GerideKontrol(esik = gerideEsik, geriDonus = gerideEsik * 0.5, sureMs = gerideSureMs)
         try {
             // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
@@ -1885,6 +1891,9 @@ class SesServisi : Service() {
         @Volatile var testVeri: ((String, String, String) -> Unit)? = null
         @Volatile var testHizli: ((String, String, String) -> Unit)? = null
         const val YOLCU = "yolcu"
+
+        /** Rota odasindaysak rotayi acanin belirledigi ayarlar, degilse null (kisisel ayarlar gecerli). */
+        fun rotaAyari(): RotaAyar? = if (Odalar.rotadaMi()) rota.value?.ayar else null
         const val SON_ROTA = "son_rota"
         const val GUCLU_FILTRE = "guclu_filtre"
         const val KONUSUNCA_ILET = "konusunca_ilet"

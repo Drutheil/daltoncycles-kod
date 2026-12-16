@@ -50,7 +50,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         val n = KonumTakip.benim.value ?: return
         yon.guncelle(n)
         val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 6000 } ?: 0f
-        if (kayit.getBoolean(RADAR_ACIK, true) && hiz >= 25f) {
+        if ((SesServisi.rotaAyari()?.radar ?: kayit.getBoolean(RADAR_ACIK, true)) && hiz >= 25f) {
             radarUyari.bak(n, yon.yon, radarlar)?.let { (p, m) ->
                 Log.i("Daltoncycles", "radar: ${m.toInt()} m ${p.metin}")
                 anons("${Yolda.okunur(m)} radar kamerası")
@@ -62,7 +62,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
                 anons("${Yolda.okunur(m)}: ${p.metin}")
             }
         }
-        if (kayit.getBoolean(HIZ_ACIK, true) && hiz >= 20f) {
+        if ((SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 20f) {
             hizKontrol.bak(hiz, hizSiniri.value, System.currentTimeMillis())?.let {
                 Log.i("Daltoncycles", "hız aşımı: ${hiz.toInt()} / ${hizSiniri.value}")
                 anons(it)
@@ -82,7 +82,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         val n = KonumTakip.benim.value
         // Radar listesi 3 gunde bir yenilenir; olmazsa 1 saat sonra tekrar denenir
         val sonRadar = kayit.getLong(RADAR_ZAMAN, 0)
-        if (kayit.getBoolean(RADAR_ACIK, true) && simdi - sonRadar > 3 * 86400_000L && simdi - sonRadarDeneme > 3600_000L) {
+        if ((SesServisi.rotaAyari()?.radar ?: kayit.getBoolean(RADAR_ACIK, true)) && simdi - sonRadar > 3 * 86400_000L && simdi - sonRadarDeneme > 3600_000L) {
             sonRadarDeneme = simdi
             val html = withContext(Dispatchers.IO) { getir(Radar.KAYNAK, 30_000) }
             val l = html?.let { Radar.ayristir(it) }.orEmpty()
@@ -95,7 +95,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         }
         // Hiz siniri: yer degistikce (250 m) ya da 90 sn'de bir, en sik 15 sn'de bir
         val hiz = KonumTakip.hizKmh?.takeIf { simdi - KonumTakip.hizZamani < 6000 } ?: 0f
-        if (n != null && kayit.getBoolean(HIZ_ACIK, true) && hiz >= 15f && simdi - sonHizSorgu > 15_000 &&
+        if (n != null && (SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 15f && simdi - sonHizSorgu > 15_000 &&
             (hizSorguYeri?.let { Rota.mesafe(it, n) >= 250 } != false || simdi - sonHizSorgu > 90_000)
         ) {
             sonHizSorgu = simdi
@@ -107,7 +107,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         }
         // Hava: 5 dakikada bir ya da 4 km yol alinca (en sik 2 dakikada bir); bulunulan yer ve rotada ~20 km ileri
         val yolAldi = havaYeri?.let { Rota.mesafe(it, n ?: it) >= 4000 } ?: true
-        if (n != null && kayit.getBoolean(HAVA_ACIK, true) && (simdi - sonHava > 300_000 || (yolAldi && simdi - sonHava > 120_000))) {
+        if (n != null && (SesServisi.rotaAyari()?.hava ?: kayit.getBoolean(HAVA_ACIK, true)) && (simdi - sonHava > 300_000 || (yolAldi && simdi - sonHava > 120_000))) {
             sonHava = simdi
             havaYeri = n
             val owm = kayit.getString(OWM_ANAHTAR, null)?.takeIf { it.isNotBlank() }

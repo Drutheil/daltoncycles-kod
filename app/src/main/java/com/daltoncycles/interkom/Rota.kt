@@ -25,7 +25,31 @@ data class RotaBilgisi(
     val zaman: Long,
     /** Metre */
     val uzunluk: Double = Rota.uzunluk(cizgi),
+    /** Rotayi acanin herkes icin belirledigi kurallar */
+    val ayar: RotaAyar = RotaAyar(),
 )
+
+/** Rotaya ozel ayarlar: rota odasindaki herkes icin gecerli. geride 0 = kapali, saat 0 = hemen. */
+data class RotaAyar(
+    val aciklama: String = "",
+    val saat: Long = 0,
+    val konum: Boolean = true,
+    val geride: Int = 500,
+    val radar: Boolean = true,
+    val hiz: Boolean = true,
+    val hava: Boolean = true,
+    val kaza: Boolean = true,
+) {
+    fun json(): JSONObject = JSONObject().put("a", aciklama).put("s", saat).put("k", konum).put("g", geride)
+        .put("r", radar).put("h", hiz).put("w", hava).put("z", kaza)
+
+    companion object {
+        fun coz(j: JSONObject?): RotaAyar = if (j == null) RotaAyar() else RotaAyar(
+            j.optString("a"), j.optLong("s"), j.optBoolean("k", true), j.optInt("g", 500),
+            j.optBoolean("r", true), j.optBoolean("h", true), j.optBoolean("w", true), j.optBoolean("z", true),
+        )
+    }
+}
 
 data class SonrakiDurak(val sira: Int, val ad: String, val metre: Double, val rotadan: Boolean)
 
@@ -242,6 +266,7 @@ object Rota {
         .put("d", kodla(r.duraklar))
         .put("n", JSONArray(r.durakAdlari))
         .put("c", kodla(r.cizgi))
+        .put("ay", r.ayar.json())
         .toString()
 
     fun jsondan(s: String?): RotaBilgisi? = try {
@@ -257,6 +282,7 @@ object Rota {
                     lider = j.optString("lider"),
                     liderAd = j.optString("liderAd"),
                     zaman = j.optLong("z"),
+                    ayar = RotaAyar.coz(j.optJSONObject("ay")),
                 )
             }
         }
