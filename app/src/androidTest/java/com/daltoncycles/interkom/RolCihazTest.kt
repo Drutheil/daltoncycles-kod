@@ -123,6 +123,7 @@ class RolCihazTest {
         bekle("baglanma", 40) { SesServisi.durum.value.bagli && SesServisi.durum.value.kisiler.size == 2 }
 
         fun emre() = ali.remoteParticipants.values.first { it.name == "Emre" }
+        bekle("Ali, Emre'yi goruyor", 20) { ali.remoteParticipants.values.any { it.name == "Emre" } }
         bekle("Emre'nin sesi", 20) { emre().audioTrackPublications.any { it.second != null && !it.first.muted } }
         val sid = emre().sid
         val sesSid = emre().audioTrackPublications.first().first.sid
