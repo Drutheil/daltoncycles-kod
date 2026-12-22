@@ -189,10 +189,13 @@ class AracHaritasi(private val ctx: Context) {
             }
             ilk -> cizim.cerceve()?.let { c ->
                 bosluguAyarla()
-                g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).tilt(0f).bearing(kameraYonu()).build()))
+                // Sinirlar once kuzey yukari sigdirilir (dondurulmus kamerada rota kenardan kayiyordu), sonra yone dondurulur
+                g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).tilt(0f).bearing(0f).build()))
                 val b = com.google.android.gms.maps.model.LatLngBounds.Builder()
                     .include(GNokta(c.latitudeNorth, c.longitudeEast)).include(GNokta(c.latitudeSouth, c.longitudeWest))
                 try { g.moveCamera(GKamera.newLatLngBounds(b.build(), 40)) } catch (e: Exception) { }
+                val yon = kameraYonu()
+                if (yon != 0f) g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).bearing(yon).build()))
                 ilk = false
             }
         }
