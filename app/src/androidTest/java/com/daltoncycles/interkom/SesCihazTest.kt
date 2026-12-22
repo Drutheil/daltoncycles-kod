@@ -66,6 +66,7 @@ class SesCihazTest {
         bekle("ayrilma") { !SesServisi.durum.value.acik }; Thread.sleep(6000)
     }
     private fun temizle() {
+        if (SesServisi.durum.value.acik) ayril()
         Adres.otomatikAyarla(ctx, false)
         for (o in Sesler.Olay.values()) { Sesler.sil(ctx, o); Sesler.odaDosya(ctx, o).delete() }
         k.edit().remove("sonSesler").remove(SesServisi.SON_ROTA).remove(SesServisi.SON_YASAK).remove(SesServisi.YASAKLI).putBoolean("ilk_izinler", true).commit()
@@ -90,8 +91,9 @@ class SesCihazTest {
         baglan(Giris.Yonetici(Ayarlar(SUNUCU, "devkey", "secret")).ayar.kod(), "Emre")
         bekle("liste odaya yazildi") { SesServisi.odaBilgisi.value.sesler["BAGLANDIN"] == Sesler.ozet(b) }
         iste(ali); bekle("odadakine ses", 40) { Sesler.ozet(b) in a }
-        val can = uye("u-can", c); iste(can)
-        bekle("sonradan girene ses", 40) { Sesler.ozet(b) in c }
+        // Uygulamanin yaptigi gibi: gelmediyse 15 sn'de bir yeniden ister
+        val can = uye("u-can", c); var son = 0L
+        bekle("sonradan girene ses", 60) { if (System.currentTimeMillis() - son > 15_000) { son = System.currentTimeMillis(); iste(can) }; Sesler.ozet(b) in c }
         ali.disconnect(); can.disconnect(); ayril(); temizle()
         android.util.Log.i("Daltoncycles", "SES_GIDER_TAMAM")
     }
