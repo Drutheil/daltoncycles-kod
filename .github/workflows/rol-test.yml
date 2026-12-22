@@ -1,18 +1,27 @@
 name: RolTest
 on: { push: { branches: [test-269] } }
-permissions: { contents: write }
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env: { MAPS_KEY: "${{ secrets.MAPS_KEY }}" }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ad: yeni-google, ref: test-269, hedef: google_apis }
+          - { ad: eski267-google, ref: 330739b0, hedef: google_apis }
+          - { ad: yeni-googlesiz, ref: test-269, hedef: default }
+    name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q ${{ matrix.ref }} 2>/dev/null || git checkout -q $(git rev-parse ${{ matrix.ref }}); git log --oneline -1
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
-      - run: gradle --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -22,11 +31,8 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: ${{ matrix.hedef }}
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: S=0; for c in RolCihazTest MedyaTest; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.$c && echo "SONUC $c GECTI" || { echo "SONUC $c KALDI"; S=1; }; done; for i in 1-acilis 2-surus 3-mesaj 4-basla 5-rota 6-kuzey; do adb pull /data/local/tmp/arac-$i.png; done; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | grep -v "anons sesi" | tail -300; exit $S
-      - if: always()
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: tail -40 aile.log; gh release create "ekran-269-${{ github.run_number }}" arac-*.png --prerelease --title ekran --notes gecici
+          script: for n in 1 2 3; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.RolCihazTest && echo "SONUC $n GECTI" || echo "SONUC $n KALDI"; echo COKME-BAS; adb logcat -d -b crash | tail -60; adb logcat -d | grep -E "ANR in|am_kill|Killing|has died|lowmemorykiller|Reason:" | grep -i "dalton\|Reason\|lowmem" | tail -15; echo COKME-SON; adb logcat -b all -c; done
