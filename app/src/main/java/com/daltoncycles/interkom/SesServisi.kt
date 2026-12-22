@@ -138,7 +138,7 @@ class SesServisi : Service() {
 
     private fun cal(olay: Sesler.Olay, metin: String, isim: String? = null) {
         if (durum.value.aramada) return
-        val f = Sesler.calinacak(this, olay, odaBilgisi.value, isim)
+        val f = Sesler.calinacak(this, olay, Sesler.etkin(this, odaBilgisi.value), isim)
         if (f == null) return anons(metin)
         if (calici?.isActive != true) calici = kapsam.launch { for (c in calmaSirasi) oynat(c) }
         calmaSirasi.trySend(Calinacak.Dosya(f.path, olay.name))
@@ -478,6 +478,7 @@ class SesServisi : Service() {
                     // Takilan baglanti denemesi sonsuza kadar beklemesin.
                     withTimeoutOrNull(20_000) { yeni.connect(adres, jeton, baglantiAyari()); true } ?: throw Exception("baglanti zaman asimi")
                     baglandi = System.currentTimeMillis()
+                    sesIstendi.clear()
                     uygulanan = null
                     mikUygula(yeni, !durum.value.sessiz)
                     durum.value = durum.value.copy(bagli = true, mesaj = "Bağlandı")
@@ -487,7 +488,7 @@ class SesServisi : Service() {
                     cal(Sesler.Olay.BAGLANDIN, if (digerleri == 0) "Odaya bağlandın, odada senden başka kimse yok" else "Odaya bağlandın, odada ${digerleri + 1} kişi var")
                     rotaAl(yeni.metadata)
                     if (durum.value.yonetebilir) odaGeriYukle()
-                    yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { liderBekcisi() }, launch { sesDengele(yeni) })
+                    yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { liderBekcisi() }, launch { sesBekcisi() }, launch { sesDengele(yeni) })
                     cekmeyenPaylas()
                     aramaIzle(yeni, bitti)
                     if (atildi == null && !odaKapandi && !odaDegisiyor) cekmedi()
@@ -648,6 +649,7 @@ class SesServisi : Service() {
     private fun rotaAl(bilgi: String?) {
         val o = OdaBilgisi.coz(bilgi)
         val sesDegisti = o.sesler != odaBilgisi.value.sesler
+        Sesler.hatirla(this, o)
         odaBilgisi.value = o
         if (sesDegisti) kapsam.launch { delay(1500); eksikSesleriIste() }
         // Rota odasinda oda bilgisi henuz bossa elimizdeki rotayi koru
@@ -866,29 +868,43 @@ class SesServisi : Service() {
 
     // ---------- Odanin sesleri (yoneticinin ekledigi giris/cikis sesleri herkeste calar) ----------
 
-    /** Yonetici: telefondaki sesleri odaya yayar (odada yoksa ya da zorla). Herkes: eksikleri ister. */
+    /**
+     * Yonetici: telefondaki sesleri odaya yayar (odada yoksa ya da zorla). Herkes: eksikleri ister.
+     * Sadece yonetici yayar: yetkilinin telefonunda kalmis eski sesler yoneticininkilerin yerine gecmesin.
+     */
     private suspend fun odaSesleriniEsitle(zorla: Sesler.Olay? = null) {
         if (!durum.value.bagli) return
-        if (durum.value.yonetebilir) {
+        if (durum.value.yonetici) {
+            val yeni = LinkedHashMap<Sesler.Olay, String>()
             for (o in Sesler.paylasilan) {
                 if (zorla != null && o != zorla) continue
                 val f = Sesler.dosya(this, o) ?: continue
                 val b = withContext(Dispatchers.IO) { f.readBytes() }
                 val h = Sesler.ozet(b)
                 if (zorla == null && odaBilgisi.value.sesler[o.name] == h && odaBilgisi.value.sesSahibi == benimAdim) continue
-                Sesler.odaKaydet(this, o, b, h)
-                val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler + (o.name to h), sesSahibi = benimAdim) } }
-                if (hata != null) { Log.w("Daltoncycles", "oda sesi yazılamadı: $hata"); continue }
-                sesGonder(o, h, emptyList())
-                Log.i("Daltoncycles", "oda sesi paylaşıldı: ${o.name}")
+                withContext(Dispatchers.IO) { Sesler.odaKaydet(this@SesServisi, o, b, h) }
+                yeni[o] = h
+            }
+            if (yeni.isNotEmpty()) {
+                val hata = withContext(Dispatchers.IO) {
+                    OdaYazici.yaz(this@SesServisi) { it.copy(sesler = it.sesler + yeni.map { (o, h) -> o.name to h }, sesSahibi = benimAdim) }
+                }
+                // Telefonlar listeyi gorunce eksigini kendisi ister (sesIstegi): dosya sadece gerekene gider
+                Log.i("Daltoncycles", "oda sesleri: ${yeni.keys.joinToString { it.name }} ${hata ?: "paylaşıldı"}")
             }
         }
         eksikSesleriIste()
     }
 
+    /** Eksik ses gelene kadar arada bir yeniden istenir (sahibi sonradan girebilir, aktarim yarida kalabilir). */
+    private suspend fun sesBekcisi() {
+        while (true) { delay(15_000); eksikSesleriIste() }
+    }
+
     private fun eksikSesleriIste() {
+        if (!durum.value.bagli) return
         val simdi = System.currentTimeMillis()
-        for ((ad, h) in odaBilgisi.value.sesler) {
+        for ((ad, h) in Sesler.etkin(this, odaBilgisi.value).sesler) {
             val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { continue }
             if (Sesler.odaOzet(this, o) == h) continue
             if (simdi - (sesIstendi["$ad:$h"] ?: 0L) < 60_000) continue
@@ -901,7 +917,7 @@ class SesServisi : Service() {
     private fun sesIstegi(kimden: String, ad: String) {
         if (!durum.value.yonetebilir) return
         val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { return }
-        val h = odaBilgisi.value.sesler[ad] ?: return
+        val h = Sesler.etkin(this, odaBilgisi.value).sesler[ad] ?: return
         if (Sesler.odaOzet(this, o) != h) return
         kapsam.launch { sesGonder(o, h, listOf(kimden)) }
     }
@@ -909,7 +925,7 @@ class SesServisi : Service() {
     private suspend fun sesGonder(o: Sesler.Olay, h: String, kime: List<String>) {
         val r = oda ?: return
         try {
-            r.localParticipant.sendFile(
+            val sonuc = r.localParticipant.sendFile(
                 Sesler.odaDosya(this, o),
                 io.livekit.android.room.datastream.StreamBytesOptions(
                     topic = ODA_SES_KONUSU,
@@ -917,6 +933,7 @@ class SesServisi : Service() {
                     destinationIdentities = kime.map { Participant.Identity(it) },
                 ),
             )
+            Log.i("Daltoncycles", "oda sesi gönderimi ${o.name}: ${sonuc.exceptionOrNull() ?: "tamam"}")
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w("Daltoncycles", "oda sesi gönderilemedi: $e")
         }
@@ -1785,6 +1802,8 @@ class SesServisi : Service() {
                 roller.value = rolDefteri.roller()
             }
             val f = Katilim.fark(onceki, simdi)
+            // Seslerin sahibi geldi: eksikler hemen yeniden istenebilsin
+            if ((simdi.keys - onceki.keys).any { k -> o.remoteParticipants.values.any { it.identity?.value == k && it.metadata == Jeton.YONETICI } }) sesIstendi.clear()
             f.girenler.forEach { cal(Sesler.Olay.BIRI_GELDI, "$it odaya katıldı", isim = it) }
             f.cikanlar.forEach { cal(Sesler.Olay.BIRI_GITTI, "$it ayrıldı", isim = it) }
         }

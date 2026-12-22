@@ -36,6 +36,19 @@ object Sesler {
         return true
     }
 
+    // Oda bosalinca sunucu oda bilgisini siler; sahibi yeni odaya girdigi an sesi calabilmek icin son liste telefonda durur
+    fun hatirla(ctx: Context, b: OdaBilgisi) {
+        if (b.sesSahibi.isEmpty()) return
+        val y = OdaBilgisi(sesler = b.sesler, sesSahibi = b.sesSahibi).yaz()
+        val k = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
+        if (k.getString("sonSesler", null) != y) k.edit().putString("sonSesler", y).apply()
+    }
+
+    /** Odanin ses listesi; oda daha yeni acildiysa (liste yoksa) en son bilinen liste. */
+    fun etkin(ctx: Context, b: OdaBilgisi): OdaBilgisi =
+        if (b.sesSahibi.isNotEmpty() || b.sesler.isNotEmpty()) b
+        else OdaBilgisi.coz(ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getString("sonSesler", null))
+
     /** Odaya paylasilan sesler: yoneticinin giris sesi ("Sen bağlanınca") ve cikis sesi ("Biri gidince"). */
     val paylasilan = Olay.values().toList()
 
