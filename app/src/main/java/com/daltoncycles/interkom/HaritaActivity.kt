@@ -52,7 +52,7 @@ class HaritaActivity : ComponentActivity() {
     private var gHarita: com.google.android.gms.maps.MapView? = null
     private var gm: com.google.android.gms.maps.GoogleMap? = null
     private val google = BuildConfig.GOOGLE_HARITA
-    private val gCizim by lazy { GoogleCizim(this, cizim) }
+    private val gCizim by lazy { GoogleCizim(this, cizim, okla = true, kalin = false) }
     private var mlHarita: MapLibreMap? = null
     private var stil: Style? = null
     private lateinit var baslik: TextView
@@ -144,6 +144,17 @@ class HaritaActivity : ComponentActivity() {
         val sag = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         sag.addView(yuvarlak("◎", "Beni göster") { beniGoster() }, LinearLayout.LayoutParams(dp(48), dp(48)))
         sag.addView(yuvarlak("⤢", "Herkesi göster") { herkesiGoster() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(10) })
+        // Kuzey ustte / gidilen yon ustte: basinca seni takip etmeye de baslar
+        val yonIk = ImageView(this).apply { setImageResource(HaritaYonu.ikon(this@HaritaActivity)); imageTintList = ColorStateList.valueOf(BEYAZ) }
+        sag.addView(FrameLayout(this).apply {
+            tag = "haritaYon"; contentDescription = "Harita yönü: kuzey ya da ileri"; elevation = dp(6).toFloat()
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ZEMIN) }, null)
+            addView(yonIk, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            setOnClickListener {
+                Toast.makeText(this@HaritaActivity, HaritaYonu.degistir(this@HaritaActivity), Toast.LENGTH_SHORT).show()
+                yonIk.setImageResource(HaritaYonu.ikon(this@HaritaActivity)); beniGoster()
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(10) })
         kok.addView(sag, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(14) })
 
         // Alt: geri, mikrofon, rota
@@ -242,6 +253,9 @@ class HaritaActivity : ComponentActivity() {
             g.uiSettings.isZoomControlsEnabled = false
             g.isTrafficEnabled = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean("googleTrafik", true)
             g.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(41.01, 28.98), 10f))
+            // Ust kart ve alt panel haritayi ortuyor: kamera gorunen alana gore ortalansin
+            g.setPadding(0, dp(80), 0, dp(250))
+            g.setOnCameraMoveStartedListener { n -> if (n == com.google.android.gms.maps.GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) takip = false }
             gCizim.temizle()
             ciz()
         }
@@ -249,6 +263,7 @@ class HaritaActivity : ComponentActivity() {
             mlHarita = m
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.isRotateGesturesEnabled = false
+            m.addOnCameraMoveStartedListener { n -> if (n == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) takip = false }
             m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(41.01, 28.98)).zoom(10.0).build()
             m.setStyle(Style.Builder().fromUri(STIL)) { s ->
                 stil = s
@@ -282,6 +297,8 @@ class HaritaActivity : ComponentActivity() {
         val r = SesServisi.rota.value
         val d = SesServisi.durum.value
         val g = gm
+        gCizim.yon = HaritaYonu.gidis()
+        if (takip && KonumTakip.benim.value != null) takipEt()
         if (g != null) {
             if (gCizim.guncelle(g)) ilkKamera = false
             if (!ilkKamera) {
@@ -311,7 +328,27 @@ class HaritaActivity : ComponentActivity() {
         mikIkon.imageTintList = ColorStateList.valueOf(if (d.sessiz) BEYAZ else ZEMIN)
     }
 
+    /** Seni ortalar ve saniyede bir izler; harita elle kaydirilinca durur, ◎ ile geri gelir. */
+    private var takip = false
+
+    private fun takipEt() {
+        val ben = KonumTakip.benim.value ?: return
+        gm?.let { g ->
+            g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newCameraPosition(
+                com.google.android.gms.maps.model.CameraPosition.Builder().target(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon))
+                    .zoom(g.cameraPosition.zoom.coerceAtLeast(15f)).bearing(HaritaYonu.kamera(this)).tilt(HaritaYonu.egim(this)).build()), 900, null)
+            return
+        }
+        val m = mlHarita ?: return
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(ben.lat, ben.lon))
+            .zoom(m.cameraPosition.zoom.coerceAtLeast(14.5)).bearing(HaritaYonu.kamera(this).toDouble()).tilt(HaritaYonu.egim(this).toDouble()).build()), 900)
+    }
+
+    /** Test icin. */
+    internal val kameraYonu: Float? get() = gm?.cameraPosition?.bearing ?: mlHarita?.cameraPosition?.bearing?.toFloat()
+
     private fun rotayiGoster() {
+        takip = false
         gm?.let { gCizim.rotayiGoster(it, dp(70)); return }
         val m = mlHarita ?: return
         val r = SesServisi.rota.value ?: return
@@ -321,18 +358,14 @@ class HaritaActivity : ComponentActivity() {
     }
 
     private fun beniGoster() {
-        val ben = KonumTakip.benim.value
-        gm?.let { g ->
-            if (ben == null) return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
-            g.animateCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), 15f))
-            return
-        }
-        val m = mlHarita ?: return
-        if (ben == null) return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
-        m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(ben.lat, ben.lon), 14.5))
+        if (gm == null && mlHarita == null) return
+        if (KonumTakip.benim.value == null) return Toast.makeText(this, "Konumun henüz bilinmiyor", Toast.LENGTH_SHORT).show()
+        takip = true
+        takipEt()
     }
 
     private fun herkesiGoster() {
+        takip = false
         val hepsi = cizim.kisiOzellikleri().map { it.second } + SesServisi.rota.value?.duraklar.orEmpty()
         gm?.let { g ->
             when {
