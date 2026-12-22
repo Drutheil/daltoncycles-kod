@@ -71,6 +71,9 @@ object SohbetOdalari {
 
     fun gir(ctx: Context, g: Giris, kod: String, sifre: String = "") = cagir(ctx, g, "oda-gir") { put("kod", kod); put("sifre", sifre) }
 
+    /** Yetkili uye icin davet: sunucu uretir (telefonda gizli anahtar yok). */
+    fun davetUret(ctx: Context, g: Giris.Uye, ad: String) = cagir(ctx, g, "davet-uret") { put("ad", ad) }
+
     fun sil(ctx: Context, g: Giris, kod: String) = cagir(ctx, g, "oda-sil") { put("kod", kod) }
 
     fun hataMetni(c: Cevap): String = when {
@@ -84,6 +87,7 @@ object SohbetOdalari {
         c.hata == "sifre gerekli" -> "Şifreyi yaz"
         c.hata == "cok deneme" -> "Çok fazla yanlış deneme. 5 dakika sonra tekrar dene"
         c.hata == "yetki yok" -> "Odayı sadece kuran ya da yönetici kapatabilir"
+        c.hata == "davet siniri" -> "Bugünlük davet sınırına ulaştın, yarın tekrar dene"
         c.kod == 410 -> "Davetinin süresi dolmuş, yöneticiden yenisini iste"
         c.kod == 404 -> "Sunucu güncel değil. Yönetici sunucu güncellemesini çalıştırmalı"
         c.kod == 403 -> "Davetin geçersiz, yöneticiden yenisini iste"

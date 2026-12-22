@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var perde: View
     private lateinit var ayarSayfa: LinearLayout
     private lateinit var davetSayfa: LinearLayout
+    private lateinit var davetYetkiliSatir: View
     private lateinit var kisiSayfa: LinearLayout
     private lateinit var odalarSayfa: LinearLayout
     private lateinit var odalarListe: LinearLayout
@@ -1365,7 +1366,8 @@ class MainActivity : ComponentActivity() {
         )
         davetAd = alan("Arkadaşının adı", "davetAd", kaydet = false)
         davetForm.addView(davetAd, olcu(DOLU, SAR, ust = 18))
-        val ySatir = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val ySatir = LinearLayout(context).apply { tag = "yetkiliSatir"; gravity = Gravity.CENTER_VERTICAL }
+        davetYetkiliSatir = ySatir
         val yMetin = dikey()
         yMetin.addView(yazi("Yetkili yap", 15f, BEYAZ))
         yMetin.addView(yazi("Başkalarını susturup çıkarabilir, seni çıkaramaz", 12f, SOLUK))
@@ -1523,6 +1525,10 @@ class MainActivity : ComponentActivity() {
         odaPencere = p
         p.show()
     }
+    /** Testler icin: son uretilen davet. */
+    val sonDavet: String? get() = lastDavet
+    val davetAlani: EditText get() = davetAd
+
     /** Testler icin: acik oda penceresi. */
     var odaPencere: android.app.AlertDialog? = null
 
@@ -1749,7 +1755,8 @@ class MainActivity : ComponentActivity() {
         girisKutusu.visibility = if (oturum || uye) View.GONE else View.VISIBLE
         yoneticiEtiket.visibility = if (uye && !oturum) View.GONE else View.VISIBLE
         oturumKutusu.visibility = if (oturum) View.VISIBLE else View.GONE
-        davetUst.visibility = if (yonetici) View.VISIBLE else View.GONE
+        davetUst.visibility = if (davetEdebilir()) View.VISIBLE else View.GONE
+        davetYetkiliSatir.visibility = if (yonetici) View.VISIBLE else View.GONE // yetkiliyi sadece yonetici atar
 
         yorunge.kisiler = d.kisiler
         yorunge.bagli = d.bagli
@@ -1983,7 +1990,7 @@ class MainActivity : ComponentActivity() {
         bolum("SÜRÜCÜLER", sirali.filter { surucu(it) })
         bolum("YOLCULAR", sirali.filter { !surucu(it) })
 
-        if (yonetebilir) {
+        if (davetEdebilir()) {
             kisiListe.addView(dugme("＋  Arkadaşını davet et", SARI_SOLUK, SARI, 15f) {
                 davetForm.visibility = View.VISIBLE
                 davetAdimlar.visibility = View.GONE
@@ -2217,12 +2224,33 @@ class MainActivity : ComponentActivity() {
         goster(SesServisi.durum.value)
     }
 
+    /** Yonetici ve grubun yetkilileri. Sadece kendi sohbet odasinda yetkili olan sayilmaz. */
+    private fun davetEdebilir() = giris().let { it is Giris.Yonetici || (it as? Giris.Uye)?.yetkili == true }
+
+    private var davetIstendi = false
+
     private fun davetOlustur() {
-        val g = giris() as? Giris.Yonetici ?: return
+        if (!davetEdebilir()) return
         val kim = davetAd.deger()
         if (kim.isEmpty()) return uyar("Önce arkadaşının adını yaz")
-        val yetkili = yetkiliSec.isChecked
-        val kod = g.davetUret(kim, yetkili, null)
+        when (val g = giris()) {
+            is Giris.Yonetici -> davetHazir(kim, g.davetUret(kim, yetkiliSec.isChecked, null))
+            is Giris.Uye -> {
+                if (davetIstendi) return
+                davetIstendi = true
+                lifecycleScope.launch {
+                    val c = withContext(Dispatchers.IO) { SohbetOdalari.davetUret(this@MainActivity, g, kim) }
+                    davetIstendi = false
+                    val j = c.j.optString("jeton")
+                    if (!c.tamam || j.isEmpty()) return@launch uyar(if (c.hata == "yetki yok") "Davet için yetkin yok" else SohbetOdalari.hataMetni(c))
+                    davetHazir(kim, "DC2|${g.sunucu}|$j")
+                }
+            }
+            null -> return
+        }
+    }
+
+    private fun davetHazir(kim: String, kod: String) {
         val play = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getString(PLAY_LINKI, "").orEmpty().trim()
         davetMesajlari = listOf(if (play.isNotEmpty()) "Daltoncycles'ı indir:\n$play\n\nDavet kodun:\n$kod" else kod)
         lastDavet = kod

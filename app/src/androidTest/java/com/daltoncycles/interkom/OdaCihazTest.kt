@@ -141,6 +141,25 @@ class OdaCihazTest {
         assertNull(OdaYazici.yaz(ctx) { it.copy(rota = r) })
         bekle("yetkili uye lider oldu", 20) { SesServisi.rota.value?.liderAd == "Veli" }
 
+        // Yetkili uye davet uretir: sunucu verir, duz uyedir, tek kullanimliktir
+        ActivityScenario.launch(MainActivity::class.java).use { e ->
+            Thread.sleep(4500)
+            e.onActivity { a ->
+                val v = a.window.decorView
+                assertEquals("yetkili baskasini yetkili yapamaz", View.GONE, v.findViewWithTag<View>("yetkiliSatir").visibility)
+                a.davetAlani.setText("Yeni Arkadas")
+                v.findViewWithTag<View>("davetUret").performClick()
+            }
+            var kod: String? = null
+            bekle("davet kodu", 15) { e.onActivity { kod = it.sonDavet }; kod != null }
+            ekran("5-davet")
+            val u = Giris.coz(kod!!) as Giris.Uye
+            assertEquals("Yeni Arkadas", u.ad); assertEquals(false, u.yetkili); assertTrue(Jeton.davetMi(u.jeton))
+            val kalici = DavetTakas.takas(taban, u.jeton).jeton!!
+            assertNull(DavetTakas.takas(taban, u.jeton).jeton)
+            assertEquals("duz uye davet uretemez", 403, sor("davet-uret", kalici, "ad" to "X").kod)
+        }
+
         ctx.startService(Intent(ctx, SesServisi::class.java).setAction(SesServisi.AYRIL))
         bekle("ayrilma") { !SesServisi.durum.value.acik }
         SesServisi.liderSureMs = 120_000

@@ -331,6 +331,34 @@ def oda_gir(istek):
     return 200, {"ad": ad, "jeton": jeton_imzala(yeni, gizli)}
 
 
+YETKILI_DAVET_SINIRI = 20  # bir yetkilinin 24 saatte uretebilecegi davet
+yetkili_davetleri = {}  # kimlik -> zamanlar
+
+
+def davet_uret(istek):
+    """Yetkili uye icin davet kodu: gizli anahtar telefona gitmez. Uretilen davet hep duz uyedir."""
+    g, _, gizli, hata = sohbet_kisi(istek)
+    if hata:
+        return hata
+    if g.get("metadata") not in ("yetkili", "yonetici"):
+        return 403, {"hata": "yetki yok"}
+    ad = re.sub(r"[\x00-\x1f<>|]", " ", str(istek.get("ad", ""))).strip()[:40]
+    if not ad:
+        return 400, {"hata": "ad yok"}
+    simdi = int(time.time())
+    with kilit:
+        l = [t for t in yetkili_davetleri.get(g["sub"], []) if simdi - t < 86400]
+        if len(l) >= YETKILI_DAVET_SINIRI:
+            return 429, {"hata": "davet siniri"}
+        yetkili_davetleri[g["sub"]] = l + [simdi]
+    kimlik = "u-" + secrets.token_hex(4)
+    j = jeton_imzala({"iss": g["iss"], "sub": kimlik, "name": ad, "nbf": simdi - 600, "exp": simdi + SURE, "davet": 1,
+                      "video": {"roomJoin": False, "room": "daltoncycles", "canPublish": True, "canSubscribe": True,
+                                "canPublishData": True}}, gizli)
+    print(f"davet uretildi: {kimlik} ({g['sub']} tarafindan)", flush=True)
+    return 200, {"jeton": j}
+
+
 def oda_sil(istek):
     g, iss, gizli, hata = sohbet_kisi(istek)
     if hata:
@@ -606,6 +634,8 @@ class Isleyici(BaseHTTPRequestHandler):
             return self.gonder(*davet_takas(istek))
         if p == ["oda"]:
             return self.gonder(*oda_jetonu(istek))
+        if p == ["davet-uret"]:
+            return self.gonder(*davet_uret(istek))
         if p == ["odalar"]:
             return self.gonder(*odalar_listesi(istek))
         if p == ["oda-kur"]:
