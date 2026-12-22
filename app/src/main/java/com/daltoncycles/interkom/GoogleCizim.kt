@@ -21,10 +21,13 @@ import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
 
 /** Google haritasinin uzerine rota, duraklar, kisiler ve uyarilari cizer (MapLibre'deki HaritaCizim'in karsiligi). */
-class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim) {
+class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim, private val okla: Boolean = false) {
     private val d = ctx.resources.displayMetrics.density
     private val SARI = Color.parseColor("#FFC93C")
     private val ZEMIN = Color.parseColor("#0E0F14")
+
+    /** okla: arac ekraninda kendi isaretin gidis yonunu gosteren oktur. */
+    var yon = 0f
 
     private var kenar: Polyline? = null
     private var cizgi: Polyline? = null
@@ -79,6 +82,11 @@ class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim) {
             canlilar += ad
             val konum = LatLng(n.lat, n.lon)
             val m = kisiler[ad]
+            if (okla && ad == "Sen") {
+                if (m == null) g.addMarker(MarkerOptions().position(konum).icon(okIkonu()).anchor(0.5f, 0.5f).flat(true).rotation(yon).zIndex(6f))?.let { kisiler[ad] = it }
+                else { m.position = konum; m.rotation = yon }
+                continue
+            }
             if (m == null) {
                 g.addMarker(MarkerOptions().position(konum).icon(kisiIkonu(ad, renk)).anchor(0.5f, 0.32f).zIndex(5f))?.let { kisiler[ad] = it; it.tag = renk }
             } else {
@@ -110,6 +118,19 @@ class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim) {
     }
 
     // ---------- Isaretler ----------
+
+    private fun okIkonu(): BitmapDescriptor {
+        val b = (52 * d).toInt()
+        val bmp = Bitmap.createBitmap(b, b, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val o = b / 2f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.parseColor("#40FFC93C"); c.drawCircle(o, o, o, p)
+        val y = android.graphics.Path().apply { moveTo(o, 8 * d); lineTo(o + 13 * d, 41 * d); lineTo(o, 34 * d); lineTo(o - 13 * d, 41 * d); close() }
+        p.color = Color.WHITE; c.drawPath(y, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f * d; p.strokeJoin = Paint.Join.ROUND; p.color = ZEMIN; c.drawPath(y, p)
+        return BitmapDescriptorFactory.fromBitmap(bmp)
+    }
 
     private fun durakIkonu(yazi: String): BitmapDescriptor = durakResim.getOrPut(yazi) {
         val r = 12 * d

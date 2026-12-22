@@ -193,6 +193,7 @@ class SesServisi : Service() {
             }
             SESSIZ -> sessizDegistir()
             ROL_DEGISTI -> rolGuncelle()
+            ODA_DEGIS -> odaDegis(intent.getStringExtra("oda").orEmpty())
             KAZA_IPTAL -> kazaIptal()
             KAZA_PROVA -> kazaBasla("prova", prova = true)
             ACIL_YARDIM -> yardimIste()
@@ -488,11 +489,11 @@ class SesServisi : Service() {
                     yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { liderBekcisi() }, launch { sesDengele(yeni) })
                     cekmeyenPaylas()
                     aramaIzle(yeni, bitti)
-                    if (atildi == null && !odaKapandi) cekmedi()
+                    if (atildi == null && !odaKapandi && !odaDegisiyor) cekmedi()
                     if (odaKapandi) anons("Sohbet odası kapatıldı, Geyik odasına geçiliyor")
                     fisildaBitir(duyur = false)
                     durum.value = durum.value.copy(
-                        bagli = false, mesaj = "Bağlantı koptu, tekrar deneniyor…", kisiler = emptyList(), baglanti = "",
+                        bagli = false, mesaj = if (odaDegisiyor) "Odaya geçiliyor…" else "Bağlantı koptu, tekrar deneniyor…", kisiler = emptyList(), baglanti = "",
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -520,9 +521,25 @@ class SesServisi : Service() {
                     stopSelf()
                     return@launch
                 }
-                delay(3000)
+                delay(if (odaDegisiyor) 300 else 3000)
+                odaDegisiyor = false
             }
         }
+    }
+
+    private var odaDegisiyor = false
+
+    /**
+     * Servisi kapatmadan baska odaya gecer (arac ekranindan). Kapatip acmak arka planda
+     * mikrofon iznini kaybettirebilir; baglanti dongusu zaten Jeton.ODA'ya baglanir.
+     */
+    private fun odaDegis(yeni: String) {
+        if (!durum.value.acik || yeni.isEmpty() || yeni == Jeton.ODA) return
+        val sohbettendi = Odalar.sohbetteMi()
+        Odalar.gec(applicationContext, yeni)
+        if (sohbettendi || Odalar.sohbetteMi()) rota.value = null
+        odaDegisiyor = true
+        kapsam.launch { try { oda?.disconnect() } catch (e: Exception) { Log.w("Daltoncycles", "oda değiştirme: $e") } }
     }
 
     /** Sohbet odasina giris. Yoneticide bos metin (jetonunu kendi uretir). null: oda yok, Geyik'e donuldu. */
@@ -1976,6 +1993,7 @@ class SesServisi : Service() {
         val konumPaylasiliyor = MutableStateFlow(false)
         /** Odadaki diger kisilerin rolu (kimlik -> yolcu mu). Listede yoksa henuz bilinmiyor. */
         val roller = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+        const val ODA_DEGIS = "com.daltoncycles.interkom.ODA_DEGIS"
         const val ROL_DEGISTI = "com.daltoncycles.interkom.ROL_DEGISTI"
         @Volatile var konumGonderildi = 0L
         const val KONUM_KONUSU = "konum"

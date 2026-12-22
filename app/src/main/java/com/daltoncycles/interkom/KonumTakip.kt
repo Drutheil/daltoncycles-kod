@@ -17,6 +17,9 @@ object KonumTakip {
     /** Son GPS hizi (km/s) ve zamani; kaza algilama kullanir. */
     @Volatile var hizKmh: Float? = null
     @Volatile var hizZamani = 0L
+    /** GPS'in verdigi gidis yonu (derece, 0 = kuzey); dururken degismez. */
+    @Volatile var yon: Float? = null
+    @Volatile var yonZamani = 0L
     private var kullanan = 0
     private var yonetici: LocationManager? = null
 
@@ -31,6 +34,7 @@ object KonumTakip {
         if (l.hasSpeed()) {
             hizKmh = l.speed * 3.6f
             hizZamani = System.currentTimeMillis()
+            if (l.hasBearing() && l.speed > 2f) { yon = l.bearing; yonZamani = hizZamani }
         }
     }
 
