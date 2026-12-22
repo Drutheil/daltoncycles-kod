@@ -292,8 +292,14 @@ object Rota {
 
     // ---------- Konum mesajlari ----------
 
-    fun konumMesaji(lat: Double, lon: Double, hiz: Float, yon: Float): ByteArray =
-        JSONObject().put("t", "k").put("a", lat).put("o", lon).put("h", hiz.toDouble()).put("y", yon.toDouble()).toString().toByteArray()
+    /** surum: gonderenin rol surumu (bkz. RolDefteri). */
+    fun konumMesaji(lat: Double, lon: Double, hiz: Float, yon: Float, surum: Long = 0): ByteArray =
+        JSONObject().put("t", "k").put("a", lat).put("o", lon).put("h", hiz.toDouble()).put("y", yon.toDouble()).put("s", surum).toString().toByteArray()
 
-    fun gizleMesaji(): ByteArray = JSONObject().put("t", "g").toString().toByteArray()
+    /** "Beni haritadan kaldir": yolcuyum ya da surucuyum ama konumum kapali. */
+    fun gizleMesaji(yolcu: Boolean = true, surum: Long = 0): ByteArray =
+        JSONObject().put("t", "g").put("yolcu", yolcu).put("s", surum).toString().toByteArray()
+
+    /** "Surucuyum, haritada gorunuyorum" */
+    fun surucuMesaji(surum: Long): ByteArray = JSONObject().put("t", "r").put("s", surum).toString().toByteArray()
 }

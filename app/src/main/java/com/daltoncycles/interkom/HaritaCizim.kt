@@ -219,7 +219,7 @@ class HaritaCizim(private val ctx: Context) {
         if (ben != null && d.kisiler.any { it.ad.startsWith("Asistan") } && SesServisi.konumlar.value.values.none { it.ad.startsWith("Asistan") }) {
             liste += Triple("🏍 Asistan", Nokta(ben.lat - 0.00035, ben.lon - 0.00025), "#B99BFF")
         }
-        val yolcu = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
+        val yolcu = Rol.yolcuMu(ctx)
         if (ben != null && !yolcu) liste += Triple("Sen", ben, if (r != null && benimAdim() == r.liderAd) "#FFC93C" else "#FFFFFF")
         return liste
     }

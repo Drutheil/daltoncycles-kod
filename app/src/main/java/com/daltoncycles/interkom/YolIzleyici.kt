@@ -62,7 +62,7 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
                 anons("${Yolda.okunur(m)}: ${p.metin}")
             }
         }
-        if ((SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 20f) {
+        if (!Rol.yolcuMu(ctx) && (SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 20f) {
             hizKontrol.bak(hiz, hizSiniri.value, System.currentTimeMillis())?.let {
                 Log.i("Daltoncycles", "hız aşımı: ${hiz.toInt()} / ${hizSiniri.value}")
                 anons(it)
@@ -95,7 +95,8 @@ class YolIzleyici(private val ctx: Context, private val anons: (String) -> Unit,
         }
         // Hiz siniri: yer degistikce (250 m) ya da 90 sn'de bir, en sik 15 sn'de bir
         val hiz = KonumTakip.hizKmh?.takeIf { simdi - KonumTakip.hizZamani < 6000 } ?: 0f
-        if (n != null && (SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 15f && simdi - sonHizSorgu > 15_000 &&
+        // Yolcu surmuyor: 15 sn'de bir yapilan hiz siniri sorgusu bosuna veri harcar
+        if (n != null && !Rol.yolcuMu(ctx) && (SesServisi.rotaAyari()?.hiz ?: kayit.getBoolean(HIZ_ACIK, true)) && hiz >= 15f && simdi - sonHizSorgu > 15_000 &&
             (hizSorguYeri?.let { Rota.mesafe(it, n) >= 250 } != false || simdi - sonHizSorgu > 90_000)
         ) {
             sonHizSorgu = simdi

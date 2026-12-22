@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var kisiCip: TextView
     private lateinit var rotaOlusturDugme: TextView
     private lateinit var odaCip: TextView
+    private lateinit var rolCip: TextView
     private lateinit var navKart: LinearLayout
     private lateinit var navOk: TextView
     private lateinit var navMesafe: TextView
@@ -190,6 +191,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Odalar.uygula(this, Giris.kayitli(this))
+        Rol.yolcu.value = Rol.yolcuMu(this)
         window.decorView.post { rotaDaveti(intent) }
         window.statusBarColor = ZEMIN
         window.navigationBarColor = ZEMIN
@@ -439,6 +441,8 @@ class MainActivity : ComponentActivity() {
             if (Odalar.rotadaMi()) odayaGec(Jeton.ANA_ODA, null) else if (r != null) odayaGec(Odalar.rotaOdasi(r), null)
         }.apply { visibility = View.GONE }
         cipSatir.addView(odaCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
+        rolCip = cip("", "rolCip") { rolUygula(!Rol.yolcuMu(this)) }.apply { visibility = View.GONE }
+        cipSatir.addView(rolCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
         cipSatir.addView(cip("⏻  Kapat", "cikis") { cikisBasildi() }, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         panel.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cipSatir) }, olcu(DOLU, SAR, ust = 12))
 
@@ -604,6 +608,7 @@ class MainActivity : ComponentActivity() {
                 }
                 launch { SesServisi.odaBilgisi.collect { yasaklariGoster(it); if (!gerideCubuk.isPressed) gerideCubuk.progress = (it.geride - 100) / 50 } }
                 launch { SesServisi.fisilti.collect { fisiltiGoster() } }
+                launch { kotlinx.coroutines.flow.combine(Rol.yolcu, SesServisi.roller) { a, b -> a to b }.collect { goster(SesServisi.durum.value) } }
                 launch { Navigasyon.durum.collect { navGoster(it) } }
                 launch { Navigasyon.hata.collect { h -> if (h != null) { uyar(h); Navigasyon.hata.value = null } } }
                 launch { SesServisi.gelenMesaj.collect { m -> mesajGoster(m) } }
@@ -1627,7 +1632,9 @@ class MainActivity : ComponentActivity() {
         yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
         anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
-        val yolcu = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
+        val yolcu = Rol.yolcuMu(this)
+        rolCip.visibility = if (d.acik) View.VISIBLE else View.GONE
+        rolCip.text = if (yolcu) "👤  Yolcu  ⇄" else "🏍  Sürücü  ⇄"
         aramaKutusu.visibility = View.GONE // arama kaldirildi: rota Google/Yandex linkinden
         altPanel.visibility = if (hosgeldin) View.GONE else View.VISIBLE
         sagKatman.visibility = if (haritada) View.VISIBLE else View.GONE
@@ -1729,9 +1736,11 @@ class MainActivity : ComponentActivity() {
         val konumlar = SesServisi.konumlar.value
         val simdi = System.currentTimeMillis()
         val ben = KonumTakip.benim.value
-        val yolcuyum = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(SesServisi.YOLCU, false)
+        val yolcuyum = Rol.yolcuMu(this)
+        val roller = SesServisi.roller.value
         fun konumu(k: Kisi) = konumlar[k.kimlik]?.takeIf { simdi - it.zaman < 5 * 60_000 }
-        fun surucu(k: Kisi) = if (k.ben) !yolcuyum else konumu(k) != null
+        // Rolunu bildirmeyen eski surumlerde konumu gelen surucu sayilir
+        fun surucu(k: Kisi) = if (k.ben) !yolcuyum else roller[k.kimlik]?.not() ?: (konumu(k) != null)
 
         // Ust ozet karti
         val ozet = LinearLayout(this).apply {
@@ -1788,7 +1797,8 @@ class MainActivity : ComponentActivity() {
                 k.ben -> if (yolcuyum) "yolcu · haritada görünmüyorsun" else "sürücü"
                 kn != null && ben != null -> "${Rota.mesafeMetni(Rota.mesafe(ben, kn.nokta))} uzakta" + if (kn.hiz >= 5f) " · ${kn.hiz.toInt()} km/s" else ""
                 kn != null -> "haritada"
-                else -> "yolcu · konum yok"
+                surucu(k) -> "sürücü · konum bekleniyor"
+                else -> "yolcu"
             }
             orta.addView(yazi(durum, 12f, if (k.konusuyor) SARI else SOLUK), olcu(DOLU, SAR, ust = 2))
             kart.addView(orta, LinearLayout.LayoutParams(0, SAR, 1f))
@@ -2163,16 +2173,39 @@ class MainActivity : ComponentActivity() {
         odayaGec(oda, i.getBooleanExtra("rotaYolcu", false))
     }
 
+    private var odaGeciste = false
+
+    private val rolIzni = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (KonumTakip.izinVar(this)) komut(SesServisi.ROL_DEGISTI)
+        else uyar("Konum izni yok: seste kalırsın ama haritada görünmezsin")
+    }
+
+    /** Odadayken Surucu <-> Yolcu. Oda ve ses baglantisi acik kalir, sadece konum yayini degisir. */
+    private fun rolUygula(yolcu: Boolean) {
+        if (!Rol.ayarla(this, yolcu)) return
+        uyar(if (yolcu) "Yolcusun: seste kaldın, haritada görünmüyorsun" else "Sürücüsün: haritada görünüyorsun")
+        if (!SesServisi.durum.value.acik) return
+        if (!yolcu && !KonumTakip.izinVar(this))
+            rolIzni.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        else komut(SesServisi.ROL_DEGISTI)
+    }
+
     /** Geyik odasi ile rota odasi arasinda gecis. yolcu null ise surucu/yolcu sorulur. */
     private fun odayaGec(oda: String, yolcu: Boolean?) {
-        if (yolcu != null) getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putBoolean(SesServisi.YOLCU, yolcu).apply()
+        // Zaten o odadaysak baglantiya dokunma, sadece rolu degistir
+        if (oda == Jeton.ODA && SesServisi.durum.value.acik) { if (yolcu != null) rolUygula(yolcu); return }
+        if (odaGeciste) return
+        odaGeciste = true
+        if (yolcu != null) Rol.ayarla(this, yolcu)
         Odalar.gec(this, oda)
         uyar(if (oda == Jeton.ANA_ODA) "Geyik odasına geçiliyor…" else "Rota odasına geçiliyor…")
         val bagliydi = SesServisi.durum.value.acik
         if (bagliydi) komut(SesServisi.AYRIL)
         window.decorView.postDelayed({
+            odaGeciste = false
             rolSecildi = yolcu != null || oda == Jeton.ANA_ODA
-            baglanBasildi()
+            // baglanBasildi bagliyken "ayril" demek: cift dokunusta odadan dusurmesin
+            if (!SesServisi.durum.value.acik) baglanBasildi()
         }, if (bagliydi) 1800L else 0L)
     }
 
@@ -2367,14 +2400,13 @@ class MainActivity : ComponentActivity() {
         }
         kaydet()
         if (!rolSecildi && Odalar.rotadaMi()) return rolSor()
-        if (!Odalar.rotadaMi()) getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).edit().putBoolean(SesServisi.YOLCU, false).apply()
         rolSecildi = false
         val izinler = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 31) izinler += Manifest.permission.BLUETOOTH_CONNECT
         if (Build.VERSION.SDK_INT >= 33) izinler += Manifest.permission.POST_NOTIFICATIONS
         // Yolcu degilse haritada gorunmek icin konum izni de bir kez sorulur (vermezse ses yine calisir).
         val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
-        val konumSor = !k.getBoolean(SesServisi.YOLCU, false) && !k.getBoolean("konum_soruldu", false) &&
+        val konumSor = !Rol.yolcuMu(this) && !k.getBoolean("konum_soruldu", false) &&
             !izinVar(Manifest.permission.ACCESS_FINE_LOCATION)
         if (konumSor) {
             k.edit().putBoolean("konum_soruldu", true).apply()
@@ -2591,11 +2623,10 @@ class MainActivity : ComponentActivity() {
 
     /** Baglanmadan once: surucu mu yolcu mu? */
     private fun rolSor() {
-        val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
         val govde = dikey().apply { setPadding(dp(20), dp(8), dp(20), dp(8)) }
         var pencere: android.app.AlertDialog? = null
         fun sec(yolcu: Boolean) {
-            k.edit().putBoolean(SesServisi.YOLCU, yolcu).apply()
+            Rol.ayarla(this, yolcu)
             pencere?.dismiss()
             rolSecildi = true
             baglanBasildi()

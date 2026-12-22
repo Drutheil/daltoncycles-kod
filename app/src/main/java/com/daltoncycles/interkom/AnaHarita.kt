@@ -166,7 +166,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         val g = gm ?: return
         if (!calisiyor) return
         val simdi = System.currentTimeMillis()
-        if (simdi - gSon < if (Navigasyon.aktif()) 1000 else 2500) return
+        if (simdi - gSon < if (Navigasyon.aktif()) 1000 else if (Rol.yolcuMu(ctx)) 5000 else 2500) return
         gSon = simdi
         gCizim.guncelle(g)
         if (navCiz(g, simdi)) return

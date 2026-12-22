@@ -192,6 +192,7 @@ class SesServisi : Service() {
                 baslat(intent.getStringExtra("kod").orEmpty(), intent.getStringExtra("ad").orEmpty())
             }
             SESSIZ -> sessizDegistir()
+            ROL_DEGISTI -> rolGuncelle()
             KAZA_IPTAL -> kazaIptal()
             KAZA_PROVA -> kazaBasla("prova", prova = true)
             ACIL_YARDIM -> yardimIste()
@@ -268,6 +269,29 @@ class SesServisi : Service() {
         return b.build()
     }
 
+    private var sonTur = 0
+
+    /** Konum izni varsa servis konum turunu hep tasir: rol degisince servisi yeniden kurmak gerekmez. */
+    private fun servisTuru(): Int {
+        if (Build.VERSION.SDK_INT < 30) return 0
+        val mik = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return if (KonumTakip.izinVar(this)) mik or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else mik
+    }
+
+    /** Odadayken konum izni yeni verildiyse servis turunu gunceller. Oda ve ses baglantisina dokunmaz. */
+    private fun rolGuncelle() {
+        val d = durum.value
+        if (!d.acik) return
+        val tur = servisTuru()
+        if (tur == sonTur) return
+        try {
+            ServiceCompat.startForeground(this, 1, bildirim(d), tur)
+            sonTur = tur
+        } catch (e: Exception) {
+            Log.w("Daltoncycles", "servis türü güncellenemedi: $e")
+        }
+    }
+
     private fun onPlanaAl() {
         val yonetici = getSystemService(NotificationManager::class.java)
         yonetici.createNotificationChannel(
@@ -275,9 +299,8 @@ class SesServisi : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
-        var tur = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        // Konum paylasiliyorsa servis konum turunu da tasir (ekran kapaliyken de calissin).
-        if (Build.VERSION.SDK_INT >= 30 && KonumTakip.izinVar(this) && !yolcuMu()) tur = tur or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        val tur = servisTuru()
+        sonTur = tur
         ServiceCompat.startForeground(this, 1, bildirim(durum.value.copy(acik = true, mesaj = "Bağlanıyor…")), tur)
         if (kilit == null) {
             kilit = (getSystemService(Context.POWER_SERVICE) as PowerManager)
@@ -391,10 +414,10 @@ class SesServisi : Service() {
                         }
                         if (olay is RoomEvent.RoomMetadataChanged) rotaAl(olay.newMetadata)
                         if (olay is RoomEvent.DataReceived && olay.topic in listOf(KONUM_KONUSU, ACIL_KONUSU, HIZLI_KONUSU)) {
-                            veriIsle(
-                                olay.participantIdentity.ifEmpty { olay.participant?.identity?.value.orEmpty() },
-                                olay.participant?.name ?: "Biri", olay.data, olay.topic,
-                            )
+                            val kim = olay.participantIdentity.ifEmpty { olay.participant?.identity?.value.orEmpty() }
+                            // Odadan cikmis birinin gec gelen konumu haritada hayalet isaret birakmasin
+                            if (olay.topic != KONUM_KONUSU || yeni.remoteParticipants.values.any { it.identity?.value == kim })
+                                veriIsle(kim, olay.participant?.name ?: "Biri", olay.data, olay.topic)
                         }
                         if (olay is RoomEvent.Reconnecting) {
                             durum.value = durum.value.copy(bagli = false, mesaj = "Çekim zayıf, yeniden bağlanıyor…")
@@ -693,6 +716,8 @@ class SesServisi : Service() {
         }
     }
 
+    private val rolDefteri = RolDefteri()
+
     private fun veriIsle(kimlik: String, ad: String, veri: ByteArray, konu: String? = KONUM_KONUSU) {
         if (kimlik.isEmpty()) return
         try {
@@ -701,11 +726,17 @@ class SesServisi : Service() {
             if (konu == HIZLI_KONUSU && j.optString("t") == "ses-iste") return sesIstegi(kimlik, j.optString("o"))
             if (konu == HIZLI_KONUSU) return hizliIsle(ad, j)
             when (j.optString("t")) {
-                "k" -> konumlar.value = konumlar.value + (kimlik to Konum(
-                    ad, Nokta(j.getDouble("a"), j.getDouble("o")), j.optDouble("h", 0.0).toFloat(), System.currentTimeMillis(),
-                ))
-                "g" -> konumlar.value = konumlar.value - kimlik
+                "k" -> if (rolDefteri.konumKabul(kimlik, j.optLong("s"), System.currentTimeMillis())) {
+                    konumlar.value = konumlar.value + (kimlik to Konum(
+                        ad, Nokta(j.getDouble("a"), j.getDouble("o")), j.optDouble("h", 0.0).toFloat(), System.currentTimeMillis(),
+                    ))
+                }
+                "g" -> if (rolDefteri.gizle(kimlik, j.optBoolean("yolcu", true), j.optLong("s"), System.currentTimeMillis())) {
+                    konumlar.value = konumlar.value - kimlik
+                }
+                "r" -> rolDefteri.surucu(kimlik, j.optLong("s"), System.currentTimeMillis())
             }
+            roller.value = rolDefteri.roller()
         } catch (e: Exception) {
             Log.w("Daltoncycles", "bozuk konum mesajı")
         }
@@ -1545,40 +1576,63 @@ class SesServisi : Service() {
     }
 
     // Rotada konum takibi kapaliysa herkes yolcu gibi: konum gitmez
-    private fun yolcuMu() = rotaAyari()?.konum == false || getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(YOLCU, false)
+    private fun yolcuMu() = rotaAyari()?.konum == false || Rol.yolcuMu(this)
 
     /**
-     * Yolcu degilse konumunu 2,5 saniyede bir odaya gonderir.
-     * Yolcu isaretlenirse durur ve herkese "beni haritadan kaldir" der.
+     * Surucuyken konumu 2,5 saniyede bir odaya gonderir; yolcuyken HIC konum gondermez.
+     * Rol degisimi burada, oda baglantisina ve sese dokunmadan islenir: tek yer, tek olay.
      */
     private suspend fun konumIzle(o: Room) {
         var basladi = false
         var sonGonderim = 0L
         var sonGeride = 0L
+        var surum = 0L
+        var sonHal: Pair<Boolean, Boolean>? = null
+        var rolZamani = 0L
+        var uyeler = emptySet<String>()
         val gerideEsik = (rotaAyari()?.geride?.takeIf { it > 0 } ?: odaBilgisi.value.geride).coerceIn(100, 3000).toDouble()
         val gk = GerideKontrol(esik = gerideEsik, geriDonus = gerideEsik * 0.5, sureMs = gerideSureMs)
         try {
             // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
             delay(5000)
             while (true) {
+                val yolcu = Rol.yolcuMu(this)
                 val paylas = !yolcuMu() && KonumTakip.izinVar(this)
-                if (paylas && !basladi) {
-                    basladi = KonumTakip.baslat(applicationContext)
-                    konumPaylasiliyor.value = basladi
-                    Log.i("Daltoncycles", "konum paylaşımı başladı: $basladi")
-                } else if (!paylas && basladi) {
-                    KonumTakip.birak()
-                    basladi = false
-                    konumPaylasiliyor.value = false
-                    try { o.localParticipant.publishData(Rota.gizleMesaji(), DataPublishReliability.RELIABLE, KONUM_KONUSU) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-                    Log.i("Daltoncycles", "konum paylaşımı durdu (yolcu)")
-                }
-                val n = KonumTakip.benim.value
+                if (paylas && !basladi) basladi = KonumTakip.baslat(applicationContext)
+                else if (!paylas && basladi) { KonumTakip.birak(); basladi = false }
+                konumPaylasiliyor.value = basladi
                 val simdi = System.currentTimeMillis()
+
+                // Rolumu odaya bildir: degisince hemen, odaya biri girince 3 sn sonra, yoksa dakikada bir
+                val hal = yolcu to basladi
+                if (hal != sonHal) {
+                    sonHal = hal
+                    surum = maxOf(surum + 1, simdi)
+                    rolZamani = simdi
+                    sonGonderim = 0L
+                    Log.i("Daltoncycles", "rol: ${if (yolcu) "yolcu" else "sürücü"}, konum paylaşımı: $basladi")
+                }
+                val simdikiler = o.remoteParticipants.values.mapNotNull { it.identity?.value }.toSet()
+                if ((simdikiler - uyeler).isNotEmpty()) rolZamani = minOf(rolZamani, simdi + 3000)
+                uyeler = simdikiler
+                if (durum.value.bagli && uyeler.isNotEmpty() && simdi >= rolZamani) {
+                    rolZamani = simdi + 60_000
+                    try {
+                        val m = if (basladi) Rota.surucuMesaji(surum) else Rota.gizleMesaji(yolcu, surum)
+                        o.localParticipant.publishData(m, DataPublishReliability.RELIABLE, KONUM_KONUSU)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        rolZamani = simdi + 2000
+                        Log.w("Daltoncycles", "rol gönderilemedi: $e")
+                    }
+                }
+
+                val n = KonumTakip.benim.value
                 if (basladi && n != null && durum.value.bagli && simdi - sonGonderim >= 2500) {
                     sonGonderim = simdi
                     try {
-                        o.localParticipant.publishData(Rota.konumMesaji(n.lat, n.lon, 0f, 0f), DataPublishReliability.LOSSY, KONUM_KONUSU)
+                        o.localParticipant.publishData(Rota.konumMesaji(n.lat, n.lon, 0f, 0f, surum), DataPublishReliability.LOSSY, KONUM_KONUSU)
                         konumGonderildi = simdi
                     } catch (e: CancellationException) {
                         throw e
@@ -1630,7 +1684,11 @@ class SesServisi : Service() {
         val simdi = o.remoteParticipants.values.associate { it.identity?.value.orEmpty() to (it.name ?: "Biri") }
         bilinen?.let { onceki ->
             val gidenler = onceki.keys - simdi.keys
-            if (gidenler.isNotEmpty()) konumlar.value = konumlar.value - gidenler
+            if (gidenler.isNotEmpty()) {
+                konumlar.value = konumlar.value - gidenler
+                rolDefteri.sil(gidenler)
+                roller.value = rolDefteri.roller()
+            }
             val f = Katilim.fark(onceki, simdi)
             f.girenler.forEach { cal(Sesler.Olay.BIRI_GELDI, "$it odaya katıldı", isim = it) }
             f.cikanlar.forEach { cal(Sesler.Olay.BIRI_GITTI, "$it ayrıldı", isim = it) }
@@ -1738,6 +1796,8 @@ class SesServisi : Service() {
     private fun kapat() {
         bilinen = null
         konumlar.value = emptyMap()
+        rolDefteri.temizle()
+        roller.value = emptyMap()
         mikrofonIsi?.cancel()
         mikrofonIsi = null
         val o = oda ?: return
@@ -1838,6 +1898,9 @@ class SesServisi : Service() {
         /** Odadaki diger kisilerin son konumlari (kimlik -> konum). */
         val konumlar = MutableStateFlow<Map<String, Konum>>(emptyMap())
         val konumPaylasiliyor = MutableStateFlow(false)
+        /** Odadaki diger kisilerin rolu (kimlik -> yolcu mu). Listede yoksa henuz bilinmiyor. */
+        val roller = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+        const val ROL_DEGISTI = "com.daltoncycles.interkom.ROL_DEGISTI"
         @Volatile var konumGonderildi = 0L
         const val KONUM_KONUSU = "konum"
         const val HIZLI_KONUSU = "hizli"
