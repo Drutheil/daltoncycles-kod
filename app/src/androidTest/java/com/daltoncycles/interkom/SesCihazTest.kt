@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import io.livekit.android.LiveKit
+import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
