@@ -98,6 +98,9 @@ class SesServisi : Service() {
     private var oda: Room? = null
     private var sesIsleyiciOdasi: Room? = null
     private val sesIstendi = mutableMapOf<String, Long>()
+    /** Su an inmekte olan sesler (olay:ozet) ve gonderilmekte olanlar (kime:olay). */
+    private val sesGeliyor = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val sesGidiyor = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var giris: Giris? = null
     private var benimAdim = ""
     private var sunucuAdresi = ""
@@ -390,6 +393,8 @@ class SesServisi : Service() {
                         yeni.unregisterByteStreamHandler(ODA_SES_KONUSU)
                         yeni.registerByteStreamHandler(ODA_SES_KONUSU) { okuyucu, _ ->
                             kapsam.launch {
+                                val gelen = okuyucu.info.attributes.let { "${it["olay"]}:${it["ozet"]}" }
+                                sesGeliyor += gelen
                                 try {
                                     val a = okuyucu.info.attributes
                                     val o = Sesler.Olay.valueOf(a["olay"].orEmpty())
@@ -398,7 +403,7 @@ class SesServisi : Service() {
                                     Log.i("Daltoncycles", "oda sesi geldi: ${o.name} ${if (tamam) "kaydedildi" else "reddedildi"}")
                                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                                     Log.w("Daltoncycles", "oda sesi alınamadı: $e")
-                                }
+                                } finally { sesGeliyor -= gelen }
                             }
                         }
                     } catch (e: Exception) { Log.w("Daltoncycles", "ses işleyici: $e") }
@@ -481,7 +486,7 @@ class SesServisi : Service() {
                     // Takilan baglanti denemesi sonsuza kadar beklemesin.
                     withTimeoutOrNull(20_000) { yeni.connect(adres, jeton, baglantiAyari()); true } ?: throw Exception("baglanti zaman asimi")
                     baglandi = System.currentTimeMillis()
-                    sesIstendi.clear()
+                    sesIstendi.clear(); sesGeliyor.clear(); sesGidiyor.clear()
                     uygulanan = null
                     mikUygula(yeni, !durum.value.sessiz)
                     durum.value = durum.value.copy(bagli = true, mesaj = "Bağlandı")
@@ -910,7 +915,8 @@ class SesServisi : Service() {
         for ((ad, h) in Sesler.etkin(this, odaBilgisi.value).sesler) {
             val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { continue }
             if (Sesler.odaOzet(this, o) == h) continue
-            if (simdi - (sesIstendi["$ad:$h"] ?: 0L) < 60_000) continue
+            // Yeni girenin baglantisi tam acilmadan giden dosya kaybolabiliyor: inmeye baslamadiysa yine iste
+            if ("$ad:$h" in sesGeliyor || simdi - (sesIstendi["$ad:$h"] ?: 0L) < 14_000) continue
             sesIstendi["$ad:$h"] = simdi
             yayinla(org.json.JSONObject().put("t", "ses-iste").put("o", ad).toString())
         }
@@ -922,7 +928,9 @@ class SesServisi : Service() {
         val o = try { Sesler.Olay.valueOf(ad) } catch (e: Exception) { return }
         val h = Sesler.etkin(this, odaBilgisi.value).sesler[ad] ?: return
         if (Sesler.odaOzet(this, o) != h) return
-        kapsam.launch { sesGonder(o, h, listOf(kimden)) }
+        val is1 = "$kimden:$ad"
+        if (!sesGidiyor.add(is1)) return // ayni ses ona zaten gidiyor
+        kapsam.launch { try { sesGonder(o, h, listOf(kimden)) } finally { sesGidiyor -= is1 } }
     }
 
     private suspend fun sesGonder(o: Sesler.Olay, h: String, kime: List<String>) {
