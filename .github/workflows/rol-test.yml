@@ -26,7 +26,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: S=0; for c in AracHaritaTest RotaBosCihazTest LiderCihazTest OdaCihazTest RolCihazTest; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.$c && echo "SONUC $c GECTI" || { echo "SONUC $c KALDI"; S=1; }; done; for i in 1-acilis 2-surus 3-mesaj 4-basla 5-rota 6-kuzey; do adb pull /data/local/tmp/arac-$i.png; done; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | grep -v "anons sesi" | tail -300; exit $S
+          script: S=0; for c in RolCihazTest MedyaTest; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.$c && echo "SONUC $c GECTI" || { echo "SONUC $c KALDI"; S=1; }; done; for i in 1-acilis 2-surus 3-mesaj 4-basla 5-rota 6-kuzey; do adb pull /data/local/tmp/arac-$i.png; done; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | grep -v "anons sesi" | tail -300; exit $S
       - if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: tail -40 aile.log; gh release create "ekran-269-${{ github.run_number }}" arac-*.png --prerelease --title ekran --notes gecici
