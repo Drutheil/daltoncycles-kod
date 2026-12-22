@@ -108,8 +108,8 @@ class GerideKontrol(
 /** Oda bilgisini (rota + yasak listesi) birlikte yazar; biri degisirken digeri kaybolmaz. */
 object OdaYazici {
     /** IO is parcaciginda cagrilmali. Hata metni ya da basariyla null doner. */
-    fun yaz(ctx: android.content.Context, degistir: (OdaBilgisi) -> OdaBilgisi): String? {
-        if (!SesServisi.durum.value.bagli) return "önce sohbete bağlan"
+    fun yaz(ctx: android.content.Context, baglantiGerekli: Boolean = true, degistir: (OdaBilgisi) -> OdaBilgisi): String? {
+        if (baglantiGerekli && !SesServisi.durum.value.bagli) return "önce sohbete bağlan"
         val g = Giris.kayitli(ctx) ?: return "giriş yok"
         val ad = ctx.getSharedPreferences(Giris.KAYIT, android.content.Context.MODE_PRIVATE).getString("ad", "").orEmpty()
         val jeton = when (g) {

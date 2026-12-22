@@ -1909,6 +1909,12 @@ class SesServisi : Service() {
                 sonUygulama = System.currentTimeMillis()
                 delay((baglandi + 3000 - System.currentTimeMillis()).coerceAtLeast(0))
             }
+            // Son ayrilan kisi (odada kimse kalmadi) rotayi da bitirir: bos odada rota kalmasin
+            if (o.remoteParticipants.isEmpty() && odaBilgisi.value.rota != null) {
+                withContext(Dispatchers.IO) {
+                    try { OdaYazici.yaz(applicationContext, baglantiGerekli = false) { it.copy(rota = null) } } catch (e: Exception) { Log.w("Daltoncycles", "rota temizlenemedi: $e") }
+                }
+            }
             o.disconnect()
             // disconnect arka planda temizlik yapar; bitmeden ayni odayla yeniden
             // baglanmak yeni baglantiyi iptal ediyordu. Bitmesini bekle.
