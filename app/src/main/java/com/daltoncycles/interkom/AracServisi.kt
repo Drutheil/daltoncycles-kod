@@ -203,7 +203,6 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
                         .addAction(dugme(R.drawable.i_arti) { harita?.yakinlas(1.0) })
                         .addAction(dugme(R.drawable.i_eksi) { harita?.yakinlas(-1.0) })
                         .addAction(dugme(R.drawable.i_konum) { harita?.beniTakipEt() })
-                        .addAction(dugme(R.drawable.i_rota) { harita?.rotayiGoster() })
                         .build(),
                 )
             }
@@ -341,6 +340,7 @@ class MenuEkrani(ctx: CarContext, private val harita: AracHaritasi) : Screen(ctx
             finish()
         }
         val r = SesServisi.rota.value
+        if (r != null) ekle("Rotayı göster", R.drawable.i_rota) { harita.rotayiGoster(); finish() }
         if (d.bagli && d.yonetebilir && r != null && SesServisi.rotaBasladi.value != r.zaman)
             ekle("Rotaya başla", R.drawable.i_bayrak, CarColor.GREEN) { git(SesServisi.ROTA_BASLA, "Rota başladı") }
         if (d.acik) ekle("Odadan çık", R.drawable.i_cik, CarColor.RED) { git(SesServisi.AYRIL, "Odadan çıktın") }

@@ -176,7 +176,7 @@ class AracHaritasi(private val ctx: Context) {
             }
             ilk -> cizim.cerceve()?.let { c ->
                 bosluguAyarla()
-                g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).tilt(0f).bearing(0f).build()))
+                g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).tilt(0f).bearing(yon() ?: 0f).build()))
                 val b = com.google.android.gms.maps.model.LatLngBounds.Builder()
                     .include(GNokta(c.latitudeNorth, c.longitudeEast)).include(GNokta(c.latitudeSouth, c.longitudeWest))
                 try { g.moveCamera(GKamera.newLatLngBounds(b.build(), 40)) } catch (e: Exception) { }
