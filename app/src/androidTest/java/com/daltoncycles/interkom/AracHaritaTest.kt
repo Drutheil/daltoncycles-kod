@@ -178,6 +178,10 @@ class AracHaritaTest {
         ins.runOnMainSync { SesServisi.baslaMesaji.value = null; canli(); harita.rotayiGoster() }
         bekle(7)
         kare("5-rota")
+        ins.runOnMainSync { if (!harita.kuzeyModu) harita.yonModuDegistir() }
+        bekle(5); kare("6-kuzey")
+        ins.runOnMainSync { harita.yonModuDegistir() }
+        assertTrue("ileri moda donmedi", !harita.kuzeyModu)
         ins.runOnMainSync { harita.kapat() }
         // Harita GL is parcacigi yuzeyi birakana kadar bekle; yuzey erken kapanirsa emulatorde GL takiliyordu
         Thread.sleep(3000)

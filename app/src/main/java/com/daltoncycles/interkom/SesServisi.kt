@@ -207,7 +207,8 @@ class SesServisi : Service() {
                 try { odaSesiniSil(Sesler.Olay.valueOf(a)) } catch (e: Exception) { }
             }
             ACIL_ONAY_SOR -> anons("Acil yardım için düğmeye tekrar bas")
-            CIKIS -> { cikis.value = System.currentTimeMillis(); bitir() }
+            CIKIS -> { cikis.value = System.currentTimeMillis(); bitir(); rotayiUnut() }
+            AYRIL -> { bitir(); rotayiUnut(gecis = intent.getBooleanExtra("gecis", false)) }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
             HIZLI_SEC -> hizliSec()
             HIZLI_GONDER -> hizliGonder(seciliMesaj)
@@ -536,6 +537,7 @@ class SesServisi : Service() {
     private fun odaDegis(yeni: String) {
         if (!durum.value.acik || yeni.isEmpty() || yeni == Jeton.ODA) return
         val sohbettendi = Odalar.sohbetteMi()
+        rotayiUnut(gecis = true) // rota odasindan cikiliyorsa rota pesinden gelmesin
         Odalar.gec(applicationContext, yeni)
         if (sohbettendi || Odalar.sohbetteMi()) rota.value = null
         odaDegisiyor = true
@@ -1909,18 +1911,26 @@ class SesServisi : Service() {
                 sonUygulama = System.currentTimeMillis()
                 delay((baglandi + 3000 - System.currentTimeMillis()).coerceAtLeast(0))
             }
-            // Son ayrilan kisi (odada kimse kalmadi) rotayi da bitirir: bos odada rota kalmasin
-            if (o.remoteParticipants.isEmpty() && odaBilgisi.value.rota != null) {
-                withContext(Dispatchers.IO) {
-                    try { OdaYazici.yaz(applicationContext, baglantiGerekli = false) { it.copy(rota = null) } } catch (e: Exception) { Log.w("Daltoncycles", "rota temizlenemedi: $e") }
-                }
-            }
             o.disconnect()
             // disconnect arka planda temizlik yapar; bitmeden ayni odayla yeniden
             // baglanmak yeni baglantiyi iptal ediyordu. Bitmesini bekle.
             withTimeoutOrNull(5000) { while (o.state != Room.State.DISCONNECTED) delay(100) }
             delay(1000)
         }
+    }
+
+    /**
+     * Bilerek cikildi: bu telefondaki rota kopyasi silinir. Odada kalan varsa rota oda bilgisinde durur ve
+     * geri girince yine gelir; kimse kalmadiysa sunucu odayi kapatir, geri yukleyecek kopya da kalmaz.
+     * Baglanti kopmasinda CAGRILMAZ. Geyik'ten rota odasina geciste (gecis) rota tasinir, silinmez.
+     */
+    private fun rotayiUnut(gecis: Boolean = false) {
+        val eski = odaJetonu?.let { Jeton.alan(it, "room") } ?: Jeton.ODA
+        if (gecis && !eski.startsWith("rota-")) return
+        val anahtar = if (eski.startsWith("sohbet-")) "${SON_ROTA}_$eski" else SON_ROTA
+        getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().remove(anahtar).apply()
+        rota.value = null
+        odaBilgisi.value = OdaBilgisi()
     }
 
     private fun bitir() {

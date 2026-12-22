@@ -2390,7 +2390,7 @@ class MainActivity : ComponentActivity() {
         if (Odalar.sohbetteMi() || sohbettendi) SesServisi.rota.value = null // onceki odanin rotasi ekranda kalmasin
         uyar(if (oda == Jeton.ANA_ODA) "Geyik odasına geçiliyor…" else if (Odalar.sohbetteMi()) "${Odalar.sohbetAdi(this)} odasına geçiliyor…" else "Rota odasına geçiliyor…")
         val bagliydi = SesServisi.durum.value.acik
-        if (bagliydi) komut(SesServisi.AYRIL)
+        if (bagliydi) startService(Intent(this, SesServisi::class.java).setAction(SesServisi.AYRIL).putExtra("gecis", true))
         window.decorView.postDelayed({
             odaGeciste = false
             rolSecildi = yolcu != null || !Odalar.rotadaMi()

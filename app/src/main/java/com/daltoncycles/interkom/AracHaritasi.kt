@@ -42,7 +42,7 @@ class AracHaritasi(private val ctx: Context) {
     private var takipDonus = 0L
     private var ilk = true
     /** false: surus yonu hep ustte. true: kuzey ustte, rota kuzeye gore takip edilir. */
-    var kuzeyModu = false
+    var kuzeyModu = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean("aracKuzey", false)
         private set
     private var yakinlikFarki = 0.0
     private val yonTakip = YonTakip(12.0)
@@ -131,12 +131,12 @@ class AracHaritasi(private val ctx: Context) {
         el.post(dongu)
     }
 
-    /** Motorun ekranin alt ortasinda dursun: onundeki yol daha uzun gorunur. */
+    /** Motorun ekranin alt ortasinda dursun: onundeki yol daha uzun gorunur. Kuzey modunda tam ortada. */
     private fun bosluguAyarla() {
         val g = gm ?: return
         val a = gorunenAlan ?: Rect(0, 0, en, boy)
         if (en == 0) return
-        val ust = if (takip) a.top + (a.height() * 0.38f).toInt() else a.top
+        val ust = if (takip && !kuzeyModu) a.top + (a.height() * 0.38f).toInt() else a.top
         val alt = (boy - a.bottom).coerceAtLeast(0) + (katman?.seritBoyu() ?: 0) // Google yazisi serit altinda kalmasin
         try { g.setPadding(a.left.coerceAtLeast(0), ust.coerceAtLeast(0), (en - a.right).coerceAtLeast(0), alt) } catch (e: Exception) { }
     }
@@ -152,6 +152,7 @@ class AracHaritasi(private val ctx: Context) {
     /** Tusa basilinca kuzey / ileri modu arasinda gecer ve haritayi hemen takibe alir. */
     fun yonModuDegistir() {
         kuzeyModu = !kuzeyModu
+        ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().putBoolean("aracKuzey", kuzeyModu).apply()
         takip = true; takipDonus = 0L
         ciz()
     }
@@ -183,19 +184,16 @@ class AracHaritasi(private val ctx: Context) {
         when {
             takip && ben != null -> {
                 bosluguAyarla()
-                val k = GKonum.Builder().target(GNokta(ben.lat, ben.lon)).zoom(yakinlik()).tilt(45f).bearing(kameraYonu()).build()
+                val k = GKonum.Builder().target(GNokta(ben.lat, ben.lon)).zoom(yakinlik()).tilt(if (kuzeyModu) 0f else 45f).bearing(kameraYonu()).build()
                 if (ilk) g.moveCamera(GKamera.newCameraPosition(k)) else g.animateCamera(GKamera.newCameraPosition(k), 950, null)
                 ilk = false
             }
             ilk -> cizim.cerceve()?.let { c ->
                 bosluguAyarla()
-                // Sinirlar once kuzey yukari sigdirilir (dondurulmus kamerada rota kenardan kayiyordu), sonra yone dondurulur
                 g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).tilt(0f).bearing(0f).build()))
                 val b = com.google.android.gms.maps.model.LatLngBounds.Builder()
                     .include(GNokta(c.latitudeNorth, c.longitudeEast)).include(GNokta(c.latitudeSouth, c.longitudeWest))
                 try { g.moveCamera(GKamera.newLatLngBounds(b.build(), 40)) } catch (e: Exception) { }
-                val yon = kameraYonu()
-                if (yon != 0f) g.moveCamera(GKamera.newCameraPosition(GKonum.Builder(g.cameraPosition).bearing(yon).build()))
                 ilk = false
             }
         }
@@ -209,7 +207,7 @@ class AracHaritasi(private val ctx: Context) {
             takip && ben != null -> {
                 m.easeCamera(CameraUpdateFactory.newCameraPosition(
                     org.maplibre.android.camera.CameraPosition.Builder().target(LatLng(ben.lat, ben.lon)).zoom(yakinlik() - 1.0)
-                        .tilt(40.0).bearing(kameraYonu().toDouble()).build()), 900)
+                        .tilt(if (kuzeyModu) 0.0 else 40.0).bearing(kameraYonu().toDouble()).build()), 900)
                 ilk = false
             }
             ilk -> cizim.cerceve()?.let { c ->
