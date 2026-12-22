@@ -108,6 +108,8 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
         yardim = { yardimSor() },
         mesaj = { screenManager.push(MesajEkrani(carContext)) },
         menu = { screenManager.push(MenuEkrani(carContext, harita)) },
+        kuzey = harita.kuzeyModu,
+        yonDegistir = { harita.yonModuDegistir(); invalidate() },
     )
 
     private fun yardimSor() {
@@ -171,6 +173,7 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
             baglan: () -> Unit, mikrofon: () -> Unit, harita: AracHaritasi?,
             acil: Map<String, AcilDurum> = emptyMap(),
             yardim: () -> Unit = {}, mesaj: () -> Unit = {}, menu: () -> Unit = {},
+            kuzey: Boolean = false, yonDegistir: () -> Unit = {},
         ): Template {
             fun dugme(id: Int, renk: CarColor = CarColor.DEFAULT, t: () -> Unit) =
                 Action.Builder().setIcon(ikon(ctx, id, renk)).setOnClickListener { t() }.build()
@@ -203,6 +206,7 @@ class AracEkrani(ctx: CarContext) : Screen(ctx), DefaultLifecycleObserver {
                         .addAction(dugme(R.drawable.i_arti) { harita?.yakinlas(1.0) })
                         .addAction(dugme(R.drawable.i_eksi) { harita?.yakinlas(-1.0) })
                         .addAction(dugme(R.drawable.i_konum) { harita?.beniTakipEt() })
+                        .addAction(dugme(if (kuzey) R.drawable.i_kuzey else R.drawable.i_ileri) { yonDegistir() })
                         .build(),
                 )
             }
