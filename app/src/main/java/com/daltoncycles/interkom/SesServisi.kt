@@ -471,7 +471,7 @@ class SesServisi : Service() {
                     cal(Sesler.Olay.BAGLANDIN, if (digerleri == 0) "Odaya bağlandın, odada senden başka kimse yok" else "Odaya bağlandın, odada ${digerleri + 1} kişi var")
                     rotaAl(yeni.metadata)
                     if (durum.value.yonetebilir) odaGeriYukle()
-                    yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { sesDengele(yeni) })
+                    yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { liderBekcisi() }, launch { sesDengele(yeni) })
                     cekmeyenPaylas()
                     aramaIzle(yeni, bitti)
                     if (atildi == null) cekmedi()
@@ -600,6 +600,7 @@ class SesServisi : Service() {
         val r = o.rota ?: if (Odalar.rotadaMi() && !o.yasakVar) rota.value else null
         val onceki = rota.value
         rota.value = r
+        liderDegistiMi(onceki, r)
         val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
         if (r != null && !Odalar.rotadaMi() && r.zaman != onceki?.zaman && r.zaman > 0 &&
             k.getLong("rotaBildirildi", 0L) != r.zaman && r.liderAd != benimAdim &&
@@ -621,6 +622,45 @@ class SesServisi : Service() {
             k.edit().putString(SON_YASAK, org.json.JSONObject(o.yasak).toString()).apply()
         }
         yasakKontrol(o)
+    }
+
+    private var liderOdasi = ""
+
+    /** Ayni rotanin lideri degisti (kendiliginden ya da elle): herkes duyar. */
+    private fun liderDegistiMi(onceki: RotaBilgisi?, r: RotaBilgisi?) {
+        val ayniOda = liderOdasi == Jeton.ODA
+        liderOdasi = Jeton.ODA
+        if (!ayniOda || onceki == null || r == null || r.zaman != onceki.zaman || r.liderAd == onceki.liderAd) return
+        liderOnceki = null
+        liderYon = null
+        Log.i("Daltoncycles", "lider değişti: ${onceki.liderAd} -> ${r.liderAd}")
+        mesajEkle(GelenMesaj("Rota", "Yeni lider: ${r.liderAd}", System.currentTimeMillis()))
+        anons(if (r.liderAd == benimAdim) "Rota lideri artık sensin" else "Yeni rota lideri: ${r.liderAd}")
+    }
+
+    /**
+     * Rota lideri cikip donmezse liderligi yetkili bir surucuye gecirir. Sadece rota odasinda:
+     * Geyik'te rotayi paylasan lider zaten rota odasina gecmek icin ayrilir.
+     */
+    private suspend fun liderBekcisi() {
+        val devir = LiderDevri(liderSureMs)
+        while (true) {
+            delay(2000)
+            val d = durum.value
+            val r = odaBilgisi.value.rota
+            if (!d.yonetebilir || r == null || !Odalar.rotadaMi()) continue
+            val sira = LiderDevri.yetkililer(d.kisiler).indexOfFirst { it.ben }.coerceAtLeast(0)
+            if (!devir.bak("${r.zaman}", d.bagli, LiderDevri.liderVar(d.kisiler, r), sira, System.currentTimeMillis())) continue
+            val yeni = LiderDevri.aday(d.kisiler) { if (it.ben) Rol.yolcuMu(this) else roller.value[it.kimlik] } ?: continue
+            val hata = withContext(Dispatchers.IO) {
+                OdaYazici.yaz(applicationContext) { o ->
+                    // Bu arada baskasi devrettiyse dokunma
+                    if (o.rota?.zaman != r.zaman || o.rota.liderAd != r.liderAd) o
+                    else o.copy(rota = o.rota.copy(lider = yeni.kimlik, liderAd = yeni.ad))
+                }
+            }
+            Log.i("Daltoncycles", "lider ${r.liderAd} dönmedi, ${yeni.ad} lider yapılıyor: ${hata ?: "tamam"}")
+        }
     }
 
     /** Geyik odasindayken yeni rota paylasildi: herkese "Surucu/Yolcu olarak katil" bildirimi. */
@@ -1914,6 +1954,8 @@ class SesServisi : Service() {
         const val HIZLI_SEC = "hizli_sec"
         const val HIZLI_GONDER = "hizli_gonder"
         val odaBilgisi = MutableStateFlow(OdaBilgisi())
+        /** Lider bu kadar sure donmezse liderlik gecer (testler kisaltir). */
+        @Volatile var liderSureMs = 120_000L
         @Volatile var gerideSureMs = 30_000L
         const val ACIL_KONUSU = "acil"
         const val KAZA_IPTAL = "kaza_iptal"

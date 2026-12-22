@@ -167,7 +167,7 @@ object RotaIsleri {
                             kapsam.launch {
                                 val h = withContext(Dispatchers.IO) { OdaYazici.yaz(a) { o -> o.copy(rota = o.rota?.copy(lider = k.kimlik, liderAd = k.ad)) } }
                                 Toast.makeText(a, if (h == null) "Lider artık ${k.ad}" else "Olmadı: $h", Toast.LENGTH_LONG).show()
-                                if (h == null) { SesServisi.mesajEkle(GelenMesaj("Rota", "Yeni lider: ${k.ad}", System.currentTimeMillis())); doldur() }
+                                if (h == null) doldur() // duyuru herkese SesServisi.liderDegistiMi ile gider
                             }
                         }.setNegativeButton("Vazgeç", null).show()
                 })
