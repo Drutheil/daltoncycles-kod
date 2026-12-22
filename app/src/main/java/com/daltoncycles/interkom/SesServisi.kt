@@ -400,15 +400,22 @@ class SesServisi : Service() {
                 }
                 val bitti = MutableStateFlow(false)
                 var atildi: String? = null
+                var odaKapandi = false
                 val dinleyici = launch {
                     yeni.events.collect { olay ->
                         if (olay is RoomEvent.Disconnected) {
                             Log.i("Daltoncycles", "koptu: ${olay.reason}")
-                            atildi = if (yasaklandi) "Yönetici seni gruptan yasakladı" else when (olay.reason) {
+                            val sohbette = Odalar.sohbetteMi()
+                            if (sohbette && olay.reason == DisconnectReason.ROOM_DELETED) odaKapandi = true
+                            else atildi = if (yasaklandi) "Yönetici seni gruptan yasakladı" else when (olay.reason) {
                                 DisconnectReason.PARTICIPANT_REMOVED -> "Yönetici seni odadan çıkardı"
                                 DisconnectReason.DUPLICATE_IDENTITY -> "Bu davetle başka bir telefondan girildi"
                                 DisconnectReason.ROOM_DELETED -> "Yönetici odayı sıfırladı"
                                 else -> null
+                            }
+                            // Cikarildigi sohbet odasina kendiliginden geri girmesin
+                            if (sohbette && (yasaklandi || odaKapandi || olay.reason == DisconnectReason.PARTICIPANT_REMOVED)) {
+                                Odalar.gec(applicationContext, Jeton.ANA_ODA); rota.value = null
                             }
                             bitti.value = true
                         }
@@ -441,10 +448,14 @@ class SesServisi : Service() {
                 sunucuAdresi = adres
                 try {
                     val jeton = when (g) {
-                        is Giris.Yonetici -> g.jeton(ad, kimlik)
+                        is Giris.Yonetici -> {
+                            if (Odalar.sohbetteMi()) sohbetJetonu(g, "")
+                            g.jeton(ad, kimlik)
+                        }
                         is Giris.Uye -> {
                             val temel = takasli ?: g.jeton
-                            if ((Jeton.alan(temel, "room") ?: "") == Jeton.ODA) temel
+                            if (Odalar.sohbetteMi()) sohbetJetonu(g, temel) ?: geyikJetonu(adres, temel)
+                            else if ((Jeton.alan(temel, "room") ?: "") == Jeton.ODA) temel
                             else {
                                 // Baska odaya (rota odasi ya da Geyik) gecis: sunucudan ayni kisi icin o odanin jetonu
                                 val taban = Aile.taban(adres)
@@ -453,12 +464,15 @@ class SesServisi : Service() {
                                     if (Jeton.ODA != Jeton.ANA_ODA) {
                                         Odalar.gec(applicationContext, Jeton.ANA_ODA)
                                         durum.value = durum.value.copy(mesaj = "Rota odasına girilemedi, Geyik odasına bağlanılıyor")
-                                        withContext(Dispatchers.IO) { DavetTakas.odaJetonu(taban, temel, Jeton.ANA_ODA) } ?: temel
+                                        geyikJetonu(adres, temel)
                                     } else temel
                                 }
                             }
                         }
                     }
+                    odaJetonu = jeton
+                    // Sohbet odasini kuran, sadece o odada yetkilidir
+                    if (g is Giris.Uye) durum.value = durum.value.copy(yetkili = Jeton.alan(jeton, "metadata") == Jeton.YETKILI)
                     // Takilan baglanti denemesi sonsuza kadar beklemesin.
                     withTimeoutOrNull(20_000) { yeni.connect(adres, jeton, baglantiAyari()); true } ?: throw Exception("baglanti zaman asimi")
                     baglandi = System.currentTimeMillis()
@@ -474,7 +488,8 @@ class SesServisi : Service() {
                     yan = listOf(launch { seviyeIzle(yeni) }, launch { baglantiOlc(yeni) }, launch { konumIzle(yeni) }, launch { yasakBekcisi(yeni) }, launch { liderBekcisi() }, launch { sesDengele(yeni) })
                     cekmeyenPaylas()
                     aramaIzle(yeni, bitti)
-                    if (atildi == null) cekmedi()
+                    if (atildi == null && !odaKapandi) cekmedi()
+                    if (odaKapandi) anons("Sohbet odası kapatıldı, Geyik odasına geçiliyor")
                     fisildaBitir(duyur = false)
                     durum.value = durum.value.copy(
                         bagli = false, mesaj = "Bağlantı koptu, tekrar deneniyor…", kisiler = emptyList(), baglanti = "",
@@ -509,6 +524,26 @@ class SesServisi : Service() {
             }
         }
     }
+
+    /** Sohbet odasina giris. Yoneticide bos metin (jetonunu kendi uretir). null: oda yok, Geyik'e donuldu. */
+    private suspend fun sohbetJetonu(g: Giris, temel: String): String? {
+        val gd = if (g is Giris.Uye) Giris.Uye(g.sunucu, temel) else g
+        val c = withContext(Dispatchers.IO) { SohbetOdalari.gir(applicationContext, gd, Jeton.ODA) }
+        if (c.kod == 0 || c.kod >= 500) throw Exception("sohbet odasi: sunucuya ulasilamadi")
+        if (c.tamam) {
+            Odalar.sohbetAdiKoy(applicationContext, Jeton.ODA, c.j.optString("ad"))
+            return c.j.optString("jeton")
+        }
+        Log.w("Daltoncycles", "sohbet odasina girilemedi: ${c.kod} ${c.hata}")
+        Odalar.gec(applicationContext, Jeton.ANA_ODA)
+        rota.value = null
+        durum.value = durum.value.copy(bilgi = "${SohbetOdalari.hataMetni(c)}. Geyik odasına geçtin")
+        return null
+    }
+
+    private suspend fun geyikJetonu(adres: String, temel: String): String =
+        if ((Jeton.alan(temel, "room") ?: "") == Jeton.ANA_ODA) temel
+        else withContext(Dispatchers.IO) { DavetTakas.odaJetonu(Aile.taban(adres), temel, Jeton.ANA_ODA) } ?: temel
 
     /**
      * Oda bir kez kurulur. Guclu filtre aciksa telefonun kendi gurultu engelleyicisi yerine
@@ -611,14 +646,14 @@ class SesServisi : Service() {
         }
         if (r == null && o.yasakVar) {
             // Rota bilerek bitirildi: oda bosalinca geri yuklenmesin
-            k.edit().remove(SON_ROTA).apply()
+            k.edit().remove(Odalar.sonRotaAnahtari()).apply()
         }
         if (r != null) {
-            k.edit().putString(SON_ROTA, Rota.jsonla(r)).apply()
+            k.edit().putString(Odalar.sonRotaAnahtari(), Rota.jsonla(r)).apply()
             RotaDefteri.degistir(applicationContext) { it.ekle(r, r.zaman.takeIf { z -> z > 0 } ?: System.currentTimeMillis()) }
             Log.i("Daltoncycles", "rota alındı: ${r.ad} ${r.duraklar.size} durak ${r.cizgi.size} nokta")
         }
-        if (o.yasakVar && durum.value.yonetebilir) {
+        if (o.yasakVar && durum.value.yonetebilir && !Odalar.sohbetteMi()) {
             k.edit().putString(SON_YASAK, org.json.JSONObject(o.yasak).toString()).apply()
         }
         yasakKontrol(o)
@@ -639,7 +674,7 @@ class SesServisi : Service() {
     }
 
     /**
-     * Rota lideri cikip donmezse liderligi yetkili bir surucuye gecirir. Sadece rota odasinda:
+     * Rota lideri cikip donmezse liderligi yetkili bir surucuye gecirir. Rota ve sohbet odalarinda:
      * Geyik'te rotayi paylasan lider zaten rota odasina gecmek icin ayrilir.
      */
     private suspend fun liderBekcisi() {
@@ -648,7 +683,7 @@ class SesServisi : Service() {
             delay(2000)
             val d = durum.value
             val r = odaBilgisi.value.rota
-            if (!d.yonetebilir || r == null || !Odalar.rotadaMi()) continue
+            if (!d.yonetebilir || r == null || !Odalar.rotaKurali()) continue
             val sira = LiderDevri.yetkililer(d.kisiler).indexOfFirst { it.ben }.coerceAtLeast(0)
             if (!devir.bak("${r.zaman}", d.bagli, LiderDevri.liderVar(d.kisiler, r), sira, System.currentTimeMillis())) continue
             val yeni = LiderDevri.aday(d.kisiler) { if (it.ben) Rol.yolcuMu(this) else roller.value[it.kimlik] } ?: continue
@@ -669,7 +704,7 @@ class SesServisi : Service() {
         if (nm.getNotificationChannel("rota") == null) {
             nm.createNotificationChannel(NotificationChannel("rota", "Rota davetleri", NotificationManager.IMPORTANCE_HIGH))
         }
-        val oda = Odalar.rotaOdasi(r)
+        val oda = if (Odalar.sohbetteMi()) Jeton.ODA else Odalar.rotaOdasi(r)
         fun niyet(yolcu: Boolean, no: Int) = PendingIntent.getActivity(
             this, no,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -721,13 +756,14 @@ class SesServisi : Service() {
         if (ben.isEmpty() || giris is Giris.Yonetici) return
         val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
         val kayitli = k.getString(YASAKLI, null) == ben
-        val yasakli = ben in o.yasak || (!o.yasakVar && kayitli)
+        // Sohbet odasinin yasagi sadece o odada gecerli, grubun yasagini da silmez
+        val yasakli = ben in o.yasak || (!o.yasakVar && kayitli && !Odalar.sohbetteMi())
         if (yasakli) {
             Log.i("Daltoncycles", "yasaklı: odadan çıkılıyor")
-            k.edit().putString(YASAKLI, ben).apply()
+            if (!Odalar.sohbetteMi()) k.edit().putString(YASAKLI, ben).apply()
             yasaklandi = true
             kapsam.launch { try { oda?.disconnect() } catch (e: Exception) { } }
-        } else if (kayitli && o.yasakVar) {
+        } else if (kayitli && o.yasakVar && !Odalar.sohbetteMi()) {
             k.edit().remove(YASAKLI).apply()
             Log.i("Daltoncycles", "yasak kaldırılmış")
         }
@@ -741,7 +777,7 @@ class SesServisi : Service() {
         val k = getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
         val simdiki = odaBilgisi.value
         var yeni = simdiki
-        val son = Rota.jsondan(k.getString(SON_ROTA, null))
+        val son = Rota.jsondan(k.getString(Odalar.sonRotaAnahtari(), null))
         if (simdiki.rota == null && son != null && son.liderAd == benimAdim && System.currentTimeMillis() - son.zaman < 24 * 3600_000L) {
             yeni = yeni.copy(rota = son)
         }
@@ -1772,7 +1808,7 @@ class SesServisi : Service() {
         kapsam.launch {
             val jeton = when (g) {
                 is Giris.Yonetici -> g.jeton(benimAdim, "y-islem")
-                is Giris.Uye -> g.jeton
+                is Giris.Uye -> odaJetonu ?: g.jeton // yetki oda oda verilir
             }
             val hata = withContext(Dispatchers.IO) {
                 when (islem) {
@@ -1998,7 +2034,9 @@ class SesServisi : Service() {
         const val YOLCU = "yolcu"
 
         /** Rota odasindaysak rotayi acanin belirledigi ayarlar, degilse null (kisisel ayarlar gecerli). */
-        fun rotaAyari(): RotaAyar? = if (Odalar.rotadaMi()) rota.value?.ayar else null
+        fun rotaAyari(): RotaAyar? = if (Odalar.rotaKurali()) rota.value?.ayar else null
+        /** Bagli olunan odanin jetonu: yetkili islemleri (rota, sustur, cikar) bununla yapilir. */
+        @Volatile var odaJetonu: String? = null
         const val SON_ROTA = "son_rota"
         const val GUCLU_FILTRE = "guclu_filtre"
         const val KONUSUNCA_ILET = "konusunca_ilet"

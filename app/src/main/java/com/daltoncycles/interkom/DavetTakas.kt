@@ -38,7 +38,8 @@ object DavetTakas {
         }
     }
 
-    /** Kalici uye jetonunu ayni kisi icin baska odanin jetonuyla degistirir (sunucu /oda). */
+    /** Kalici uye jetonunu ayni kisi icin baska odanin jetonuyla degistirir (sunucu /oda). null: sunucu vermedi. Internet yoksa hata atar (tekrar denensin). */
+    @Throws(java.io.IOException::class)
     fun odaJetonu(taban: String?, jeton: String, oda: String): String? {
         if (taban == null) return null
         return try {
@@ -49,7 +50,10 @@ object DavetTakas {
             val kod = c.responseCode
             val m = (if (kod in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
             c.disconnect()
+            if (kod >= 500) throw java.io.IOException("sunucu $kod")
             if (kod in 200..299) org.json.JSONObject(m).optString("jeton").ifEmpty { null } else null
+        } catch (e: java.io.IOException) {
+            throw e
         } catch (e: Exception) {
             null
         }

@@ -20,6 +20,7 @@ sealed class Giris {
             val jeton = Jeton.uret(
                 ayar.anahtar, ayar.gizli, kimlik, ad.trim(), simdi,
                 sure = DAVET_GECERLILIK, rol = if (yetkili) Jeton.YETKILI else "", davet = true,
+                oda = Jeton.ANA_ODA, // davet hep gruba; baska odalara gecisi sunucu verir
             )
             return "DC2|${ayar.sunucu}|$jeton" + (sifreOzeti?.let { "|$it" } ?: "")
         }

@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var ayarSayfa: LinearLayout
     private lateinit var davetSayfa: LinearLayout
     private lateinit var kisiSayfa: LinearLayout
+    private lateinit var odalarSayfa: LinearLayout
+    private lateinit var odalarListe: LinearLayout
     private lateinit var hizliSayfa: LinearLayout
     private lateinit var hizliDugme: TextView
     private lateinit var yasakListe: LinearLayout
@@ -438,7 +440,7 @@ class MainActivity : ComponentActivity() {
         cipSatir.addView(aileDugme, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         odaCip = cip("🎧  Rota odasına katıl", "odaCip") {
             val r = SesServisi.rota.value
-            if (Odalar.rotadaMi()) odayaGec(Jeton.ANA_ODA, null) else if (r != null) odayaGec(Odalar.rotaOdasi(r), null)
+            if (Odalar.rotaKurali()) odayaGec(Jeton.ANA_ODA, null) else if (r != null) odayaGec(Odalar.rotaOdasi(r), null)
         }.apply { visibility = View.GONE }
         cipSatir.addView(odaCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
         rolCip = cip("", "rolCip") { rolUygula(!Rol.yolcuMu(this)) }.apply { visibility = View.GONE }
@@ -498,13 +500,14 @@ class MainActivity : ComponentActivity() {
         ayarSayfa = ayarSayfasi().also { kartla(it) }
         davetSayfa = davetSayfasi()
         kisiSayfa = kisiSayfasi()
+        odalarSayfa = odalarSayfasi()
         tasimaSayfa = tasimaSayfasi()
         hizliSayfa = hizliSayfasi()
 
         val kok = FrameLayout(this).apply { setBackgroundColor(ZEMIN) }
         kok.addView(ana, FrameLayout.LayoutParams(DOLU, DOLU))
         kok.addView(perde, FrameLayout.LayoutParams(DOLU, DOLU).apply { bottomMargin = dp(ALT_MENU) })
-        for (s in listOf(ayarSayfa, davetSayfa, kisiSayfa, tasimaSayfa, hizliSayfa)) {
+        for (s in listOf(ayarSayfa, davetSayfa, kisiSayfa, odalarSayfa, tasimaSayfa, hizliSayfa)) {
             // Uzun sayfalar kaydirilabilsin; ust kisimda biraz bosluk kalsin; alt menu hep gorunur.
             val kaydir = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(s) }
             kok.addView(kaydir, FrameLayout.LayoutParams(DOLU, SAR, Gravity.BOTTOM).apply { topMargin = dp(56); bottomMargin = dp(ALT_MENU) })
@@ -1424,6 +1427,154 @@ class MainActivity : ComponentActivity() {
         addView(kisiListe, LinearLayout.LayoutParams(DOLU, SAR).apply { topMargin = dp(4) })
     }
 
+    // ---------- Sohbet odalari ----------
+
+    private fun odalarSayfasi() = sayfa("Sohbet odaları").apply {
+        tag = "odalarSayfa"
+        addView(yazi("Bir odaya gir ya da kendi odanı kur", 13f, SOLUK), olcu(DOLU, SAR, ust = 2))
+        addView(dugme("＋  Oda kur", SARI, KOYU, 16f) { odaKurPenceresi() }.apply { tag = "odaKur" }, olcu(DOLU, dp(52), ust = 14))
+        odalarListe = dikey()
+        addView(odalarListe, olcu(DOLU, SAR, ust = 4))
+    }
+
+    private var odalarIsi: kotlinx.coroutines.Job? = null
+
+    /** Sayfa acik kaldikca liste 5 sn'de bir yenilenir. */
+    private fun odalariIzle() {
+        odalarIsi?.cancel()
+        if (odalarListe.childCount == 0) odalarListe.addView(yazi("Odalar yükleniyor…", 14f, SOLUK), olcu(DOLU, SAR, ust = 16))
+        odalarIsi = lifecycleScope.launch {
+            while (acikSayfa == odalarSayfa) {
+                if (basladi) odalariYenile()
+                kotlinx.coroutines.delay(5000)
+            }
+        }
+    }
+
+    private suspend fun odalariYenile() {
+        val g = Giris.kayitli(this)
+        val (l, hata) = if (g == null) null to "Önce davet kodunu yapıştır"
+        else withContext(Dispatchers.IO) { SohbetOdalari.liste(this@MainActivity, g) }
+        odalarListe.removeAllViews()
+        if (hata != null) odalarListe.addView(yazi(hata, 14f, SOLUK).apply { tag = "odalarHata" }, olcu(DOLU, SAR, ust = 16))
+        if (l == null) return
+        val acik = SesServisi.durum.value.acik
+        fun kisi(n: Int?) = when (n) { null -> null; 0 -> "Boş"; else -> "$n kişi" }
+        odaSatiri("🏠", "Geyik odası", listOfNotNull(kisi(l.geyik), "ana oda"), acik && Jeton.ODA == Jeton.ANA_ODA, Jeton.ANA_ODA, null) {
+            sayfaKapat(); odayaGec(Jeton.ANA_ODA, null)
+        }
+        for (o in l.odalar) odaSatiri(
+            if (o.sifreli) "🔒" else "💬", o.ad,
+            listOfNotNull(kisi(o.kisi), "kuran " + if (o.benim) "sen" else o.kuran, if (o.sifreli) "şifreli" else null),
+            acik && Jeton.ODA == o.kod, o.kod, if (o.benim || g is Giris.Yonetici) ({ odaKapatSor(o) }) else null,
+        ) { if (o.sor) odaSifreSor(o) else odayaGir(o.kod, "") { uyar(it) } }
+        if (l.odalar.isEmpty()) odalarListe.addView(
+            yazi("Henüz başka oda yok. İlk odayı sen kur.", 14f, SOLUK).apply { gravity = Gravity.CENTER }, olcu(DOLU, SAR, ust = 18))
+    }
+
+    private fun odaSatiri(ikon: String, ad: String, alt: List<String>, burada: Boolean, kod: String, kapat: (() -> Unit)?, gir: () -> Unit) {
+        val s = LinearLayout(this).apply {
+            tag = "oda-$kod"
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            background = kutu(YUZEY2, 18)
+        }
+        s.addView(yazi(ikon, 18f, SARI).apply { gravity = Gravity.CENTER; background = daire(SARI_SOLUK) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val orta = dikey().apply { setPadding(dp(12), 0, dp(6), 0) }
+        orta.addView(yazi(ad, 16f, BEYAZ, kalin = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        orta.addView(yazi(alt.joinToString(" · "), 12f, SOLUK).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, olcu(DOLU, SAR, ust = 2))
+        s.addView(orta, LinearLayout.LayoutParams(0, SAR, 1f))
+        if (kapat != null) s.addView(yazi("⋯", 22f, BEYAZ, kalin = true).apply {
+            tag = "odaMenu-$kod"; contentDescription = "$ad odasını kapat"; gravity = Gravity.CENTER; setOnClickListener { kapat() }
+        }, LinearLayout.LayoutParams(dp(40), dp(44)))
+        s.addView(
+            if (burada) yazi("● Buradasın", 12f, YESIL, kalin = true).apply { setPadding(dp(4), 0, dp(4), 0) }
+            else yazi("Gir", 14f, KOYU, kalin = true).apply {
+                tag = "odaGir-$kod"; gravity = Gravity.CENTER; setPadding(dp(18), dp(11), dp(18), dp(11))
+                background = basilir(kutu(SARI, 99)); setOnClickListener { gir() }
+            }, LinearLayout.LayoutParams(SAR, SAR))
+        odalarListe.addView(s, olcu(DOLU, SAR, ust = 10))
+    }
+
+    private fun odaAlani(ipucu: String, etiketi: String, sifre: Boolean) = EditText(this).apply {
+        tag = etiketi; hint = ipucu; maxLines = 1
+        filters = arrayOf(android.text.InputFilter.LengthFilter(if (sifre) 40 else 30))
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or
+            if (sifre) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    }
+
+    /** Hata olursa pencere acik kalir, hata altta yazar. is_: (hatayi goster, kapat) */
+    private fun odaPenceresi(baslik: String, aciklama: String, dugmeAdi: String, alanlar: List<EditText>, is_: ((String) -> Unit, () -> Unit) -> Unit) {
+        val hata = yazi("", 13f, KIRMIZI).apply { tag = "odaHata"; visibility = View.GONE }
+        val govde = dikey().apply {
+            setPadding(dp(22), dp(6), dp(22), 0)
+            alanlar.forEach { addView(it, olcu(DOLU, SAR, ust = 6)) }
+            addView(hata, olcu(DOLU, SAR, ust = 6))
+        }
+        val p = android.app.AlertDialog.Builder(this).setTitle(baslik).setMessage(aciklama).setView(govde)
+            .setPositiveButton(dugmeAdi, null).setNegativeButton("Vazgeç", null).create()
+        p.setOnShowListener {
+            val b = p.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            b.setOnClickListener {
+                b.isEnabled = false; hata.visibility = View.GONE
+                is_({ m -> b.isEnabled = true; hata.text = m; hata.visibility = View.VISIBLE }, { if (!isFinishing) p.dismiss() })
+            }
+        }
+        odaPencere = p
+        p.show()
+    }
+    /** Testler icin: acik oda penceresi. */
+    var odaPencere: android.app.AlertDialog? = null
+
+    private fun odaKurPenceresi() {
+        val g = Giris.kayitli(this) ?: return uyar("Önce davet kodunu yapıştır")
+        val adAlan = odaAlani("Oda adı (örn. Ağva turu)", "odaAdi", false)
+        val sifreAlan = odaAlani("Şifre (boş bırakırsan şifresiz)", "odaSifresi", true)
+        odaPenceresi("Yeni oda", "Yöneticiye şifre sorulmaz. Doğru şifreyi giren kişiye bir daha sorulmaz.", "Kur ve gir", listOf(adAlan, sifreAlan)) { hata, kapat ->
+            val a = adAlan.text.toString().trim()
+            if (a.length < 2) return@odaPenceresi hata("Oda adı en az 2 harf olsun")
+            lifecycleScope.launch {
+                val c = withContext(Dispatchers.IO) { SohbetOdalari.kur(this@MainActivity, g, a, sifreAlan.text.toString()) }
+                if (!c.tamam) return@launch hata(SohbetOdalari.hataMetni(c))
+                kapat()
+                odayaGir(c.j.getString("kod"), "") { uyar(it) }
+            }
+        }
+    }
+
+    private fun odaSifreSor(o: SohbetOda) {
+        val alan = odaAlani("Oda şifresi", "odaSifresi", true)
+        odaPenceresi("🔒 ${o.ad}", "Bu oda şifreli. Şifreyi odayı kuran ${o.kuran} biliyor.", "Gir", listOf(alan)) { hata, kapat ->
+            odayaGir(o.kod, alan.text.toString(), kapat, hata)
+        }
+    }
+
+    /** Once sunucuya sorar (oda duruyor mu, sifre dogru mu); olmazsa bulundugun odadan cikmazsin. */
+    private fun odayaGir(kod: String, sifre: String, tamam: () -> Unit = {}, hata: (String) -> Unit) {
+        val g = Giris.kayitli(this) ?: return hata("Önce davet kodunu yapıştır")
+        lifecycleScope.launch {
+            val c = withContext(Dispatchers.IO) { SohbetOdalari.gir(this@MainActivity, g, kod, sifre) }
+            if (!c.tamam) return@launch hata(SohbetOdalari.hataMetni(c))
+            Odalar.sohbetAdiKoy(this@MainActivity, kod, c.j.optString("ad"))
+            tamam()
+            sayfaKapat()
+            odayaGec(kod, null)
+        }
+    }
+
+    private fun odaKapatSor(o: SohbetOda) {
+        val g = Giris.kayitli(this) ?: return
+        android.app.AlertDialog.Builder(this).setTitle("${o.ad} kapatılsın mı?")
+            .setMessage("Oda herkes için silinir. İçeridekiler Geyik odasına döner.")
+            .setPositiveButton("Odayı kapat") { _, _ ->
+                lifecycleScope.launch {
+                    val c = withContext(Dispatchers.IO) { SohbetOdalari.sil(this@MainActivity, g, o.kod) }
+                    uyar(if (c.tamam) "${o.ad} kapatıldı" else SohbetOdalari.hataMetni(c))
+                    if (acikSayfa == odalarSayfa) odalariYenile()
+                }
+            }.setNegativeButton("Vazgeç", null).show()
+    }
+
     // ---------- Alt menu ----------
 
     private fun altMenuKur(): View {
@@ -1456,6 +1607,7 @@ class MainActivity : ComponentActivity() {
         }
         oge("sohbet", "Harita", R.drawable.i_harita) { sayfaKapat() }
         oge("rotalar", "Yolculuk", R.drawable.i_rota) { sayfaKapat(); rotalariAc() }
+        oge("odalar", "Odalar", R.drawable.i_oda) { if (acikSayfa == odalarSayfa) sayfaKapat() else sayfaAc(odalarSayfa) }
         oge("grup", "Grup", R.drawable.i_grup) { if (acikSayfa == kisiSayfa) sayfaKapat() else sayfaAc(kisiSayfa) }
         oge("ayarlar", "Ayarlar", R.drawable.i_daha) { if (acikSayfa == ayarSayfa) sayfaKapat() else sayfaAc(ayarSayfa) }
         menuGuncelle()
@@ -1492,6 +1644,7 @@ class MainActivity : ComponentActivity() {
             else -> when (acikSayfa) {
             null -> "sohbet"
             kisiSayfa -> "grup"
+            odalarSayfa -> "odalar"
             ayarSayfa -> "ayarlar"
             else -> ""
             }
@@ -1564,6 +1717,7 @@ class MainActivity : ComponentActivity() {
         if (s == ayarSayfa && ::mesajSerit.isInitialized) mesajSerit.visibility = View.GONE
         anaHarita?.onStop() // sayfa haritayi ortuyor: cizimi durdur (pil ve GPU)
         if (::hizYazi.isInitialized) menuGuncelle()
+        if (s == odalarSayfa) odalariIzle()
         if (s == kisiSayfa && ::radar.isInitialized) radarGuncelle()
         perde.visibility = View.VISIBLE
         perde.alpha = 0f
@@ -1587,7 +1741,7 @@ class MainActivity : ComponentActivity() {
     private fun goster(d: Durum) {
         val g = giris()
         val yonetici = g is Giris.Yonetici
-        val yetkili = (g as? Giris.Uye)?.yetkili == true
+        val yetkili = (if (d.acik) d.yetkili else (g as? Giris.Uye)?.yetkili == true)
         rozet.visibility = if (yonetici || yetkili) View.VISIBLE else View.GONE
         rozet.text = if (yonetici) "YÖNETİCİ" else "YETKİLİ"
         val oturum = YoneticiGiris.acikMi(this)
@@ -1641,8 +1795,8 @@ class MainActivity : ComponentActivity() {
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
         kisiCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         val rotaVar = SesServisi.rota.value != null
-        odaCip.visibility = if (d.acik && (Odalar.rotadaMi() || rotaVar)) View.VISIBLE else View.GONE
-        if (Odalar.rotadaMi()) { odaCip.text = "🏠  Geyik odasına dön"; odaCip.background = basilir(kutu(YUZEY2, 99)); odaCip.setTextColor(BEYAZ) }
+        odaCip.visibility = if (d.acik && (Odalar.rotaKurali() || rotaVar)) View.VISIBLE else View.GONE
+        if (Odalar.rotaKurali()) { odaCip.text = "🏠  Geyik odasına dön"; odaCip.background = basilir(kutu(YUZEY2, 99)); odaCip.setTextColor(BEYAZ) }
         else { odaCip.text = "🎧  Rota odasına katıl"; odaCip.background = basilir(kutu(SARI, 99)); odaCip.setTextColor(KOYU) }
         rotaOlusturDugme.visibility = if (d.bagli && d.yonetebilir && SesServisi.rota.value == null) View.VISIBLE else View.GONE
         kisayolSatiri.visibility = View.GONE
@@ -1674,7 +1828,7 @@ class MainActivity : ComponentActivity() {
                 else -> SOLUK
             },
         )
-        val odaAdi = if (Odalar.rotadaMi()) "ROTA ODASI · " + (SesServisi.rota.value?.ad ?: "") else "GEYİK ODASI"
+        val odaAdi = if (Odalar.sohbetteMi()) "SOHBET ODASI · " + Odalar.sohbetAdi(this) else if (Odalar.rotadaMi()) "ROTA ODASI · " + (SesServisi.rota.value?.ad ?: "") else "GEYİK ODASI"
         hat.text = (odaAdi + (if (d.bagli) "  ● CANLI" else "") + (if (yolcu) "  · YOLCU" else "  · SÜRÜCÜ")).uppercase(java.util.Locale("tr"))
         hat.setTextColor(if (d.bagli) SARI else SOLUK)
 
@@ -1730,7 +1884,7 @@ class MainActivity : ComponentActivity() {
 
     private fun kisileriGoster(kisiler: List<Kisi>, yonetebilir: Boolean, benYonetici: Boolean) {
         val r = SesServisi.rota.value
-        val odaAd = if (Odalar.rotadaMi()) (r?.ad ?: "Rota odası") else "Geyik odası"
+        val odaAd = if (Odalar.sohbetteMi()) Odalar.sohbetAdi(this) else if (Odalar.rotadaMi()) (r?.ad ?: "Rota odası") else "Geyik odası"
         kisiBaslik.text = "Grup"
         kisiListe.removeAllViews()
         val konumlar = SesServisi.konumlar.value
@@ -2197,13 +2351,15 @@ class MainActivity : ComponentActivity() {
         if (odaGeciste) return
         odaGeciste = true
         if (yolcu != null) Rol.ayarla(this, yolcu)
+        val sohbettendi = Odalar.sohbetteMi()
         Odalar.gec(this, oda)
-        uyar(if (oda == Jeton.ANA_ODA) "Geyik odasına geçiliyor…" else "Rota odasına geçiliyor…")
+        if (Odalar.sohbetteMi() || sohbettendi) SesServisi.rota.value = null // onceki odanin rotasi ekranda kalmasin
+        uyar(if (oda == Jeton.ANA_ODA) "Geyik odasına geçiliyor…" else if (Odalar.sohbetteMi()) "${Odalar.sohbetAdi(this)} odasına geçiliyor…" else "Rota odasına geçiliyor…")
         val bagliydi = SesServisi.durum.value.acik
         if (bagliydi) komut(SesServisi.AYRIL)
         window.decorView.postDelayed({
             odaGeciste = false
-            rolSecildi = yolcu != null || oda == Jeton.ANA_ODA
+            rolSecildi = yolcu != null || !Odalar.rotadaMi()
             // baglanBasildi bagliyken "ayril" demek: cift dokunusta odadan dusurmesin
             if (!SesServisi.durum.value.acik) baglanBasildi()
         }, if (bagliydi) 1800L else 0L)
@@ -2569,7 +2725,7 @@ class MainActivity : ComponentActivity() {
             val hata = withContext(Dispatchers.IO) { OdaYazici.yaz(this@MainActivity) { it.copy(rota = r) } }
             if (hata != null) return@launch uyar("Olmadı: $hata")
             uyar("Rota herkese gönderildi")
-            if (!Odalar.rotadaMi()) {
+            if (!Odalar.rotaKurali()) {
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Rota odasına geçelim mi?")
                     .setMessage("Gruba \"Katıl\" bildirimi gitti. Sen de rotanın ses odasına geç, katılanlarla orada konuş.")

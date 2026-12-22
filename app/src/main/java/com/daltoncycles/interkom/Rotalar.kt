@@ -91,7 +91,7 @@ object RotaIsleri {
     /** IO is parcaciginda. Hata metni ya da null. */
     fun bitir(ctx: Context): String? {
         val hata = OdaYazici.yaz(ctx) { it.copy(rota = null) }
-        if (hata == null) ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().remove(SesServisi.SON_ROTA).apply()
+        if (hata == null) ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).edit().remove(Odalar.sonRotaAnahtari()).apply()
         return hata
     }
 

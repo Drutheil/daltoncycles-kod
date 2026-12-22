@@ -114,7 +114,11 @@ object OdaYazici {
         val ad = ctx.getSharedPreferences(Giris.KAYIT, android.content.Context.MODE_PRIVATE).getString("ad", "").orEmpty()
         val jeton = when (g) {
             is Giris.Yonetici -> g.jeton(ad, "y-oda")
-            is Giris.Uye -> if (g.yetkili) g.jeton else return "bu işlem için yetkin yok"
+            is Giris.Uye -> {
+                // Sunucu yetkiyi oda oda verir: o an bagli olunan odanin jetonu gerekir
+                val j = SesServisi.odaJetonu ?: g.jeton
+                if (Jeton.alan(j, "metadata") == Jeton.YETKILI) j else return "bu işlem için yetkin yok"
+            }
         }
         val yeni = degistir(SesServisi.odaBilgisi.value).copy(yasakVar = true)
         val hata = Yonetim.odaBilgisi(Adres.etkin(ctx, g.sunucu), jeton, yeni.yaz())

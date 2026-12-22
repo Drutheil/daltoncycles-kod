@@ -18,6 +18,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SURE = 12 * 3600  # saniye
@@ -132,6 +133,8 @@ def oda_jetonu(istek):
     g, _, gizli = s
     if g.get("davet") == 1:
         return 400, {"hata": "davet jetonu"}
+    if g.get("sohbet"):
+        return 403, {"hata": "sohbet odasi jetonu"}  # kuranin o odadaki yetkisi baska odaya tasinmasin
     if g.get("exp", 0) < time.time():
         return 410, {"hata": "suresi dolmus"}
     oda = str(istek.get("oda", ""))
@@ -145,6 +148,208 @@ def oda_jetonu(istek):
     v["roomJoin"] = True
     yeni["video"] = v
     return 200, {"jeton": jeton_imzala(yeni, gizli)}
+
+
+# ---------------------------------------------------------------- sohbet odalari
+# Uyelerin kurdugu odalar: kod -> {ad, kuran, kuranAd, tuz, ozet, girenler, zaman, son}
+# Sifre burada denetlenir; dogru giren bir daha sorulmaz. Yonetici ve kuran sifresiz girer.
+
+sohbet_odalari = {}
+sohbet_dosya = None
+sohbet_deneme = {}  # (kimlik, kod) -> yanlis sifre zamanlari
+livekit_adres = "http://127.0.0.1:7880"
+SOHBET_KISI_SINIRI = 3
+SOHBET_TOPLAM = 40
+SOHBET_OMUR = 30 * 86400  # bu kadar suredir kimse girmediyse silinir
+
+
+def sohbet_yukle(dizin):
+    global sohbet_dosya
+    sohbet_dosya = os.path.join(dizin, "sohbet-odalari.json")
+    try:
+        if os.path.exists(sohbet_dosya):
+            with open(sohbet_dosya) as f:
+                sohbet_odalari.update(json.load(f))
+        print(f"sohbet odalari: {len(sohbet_odalari)}", flush=True)
+    except Exception as e:
+        print("UYARI: sohbet odalari okunamadi:", e, flush=True)
+
+
+def sohbet_kaydet():
+    if not sohbet_dosya:
+        return
+    try:
+        with open(sohbet_dosya + ".tmp", "w") as f:
+            json.dump(sohbet_odalari, f, ensure_ascii=False)
+        os.replace(sohbet_dosya + ".tmp", sohbet_dosya)
+    except OSError as e:
+        print("UYARI: sohbet odalari kaydedilemedi:", e, flush=True)
+
+
+def sifre_ozeti(sifre, tuz):
+    return hashlib.pbkdf2_hmac("sha256", sifre.encode(), bytes.fromhex(tuz), 60000).hex()
+
+
+def sohbet_kisi(istek):
+    """(govde, iss, gizli, hata). Sadece kalici uye jetonu ya da yonetici jetonu kabul edilir."""
+    s = imza_coz(str(istek.get("jeton", "")))
+    if not s:
+        return None, None, None, (403, {"hata": "gecersiz"})
+    g, iss, gizli = s
+    if g.get("davet") == 1:
+        return None, None, None, (400, {"hata": "davet jetonu"})
+    if g.get("sohbet") or not g.get("sub"):
+        return None, None, None, (403, {"hata": "gecersiz"})
+    if g.get("exp", 0) < time.time():
+        return None, None, None, (410, {"hata": "suresi dolmus"})
+    return g, iss, gizli, None
+
+
+def livekit_istek(iss, gizli, islem, govde, oda=""):
+    simdi = int(time.time())
+    j = jeton_imzala({"iss": iss, "sub": "aile", "nbf": simdi - 60, "exp": simdi + 60,
+                      "video": {"roomList": True, "roomCreate": True, "roomAdmin": True, "room": oda}}, gizli)
+    r = urllib.request.Request(f"{livekit_adres}/twirp/livekit.RoomService/{islem}", json.dumps(govde).encode(),
+                               {"Content-Type": "application/json", "Authorization": "Bearer " + j})
+    with urllib.request.urlopen(r, timeout=3) as c:
+        return json.loads(c.read() or b"{}")
+
+
+def kisi_sayilari(iss, gizli):
+    try:
+        l = livekit_istek(iss, gizli, "ListRooms", {}).get("rooms", [])
+        return {o.get("name"): int(o.get("num_participants", o.get("numParticipants", 0)) or 0) for o in l}
+    except Exception as e:
+        print("kisi sayilari alinamadi:", e, flush=True)
+        return None
+
+
+def odalar_listesi(istek):
+    g, iss, gizli, hata = sohbet_kisi(istek)
+    if hata:
+        return hata
+    sayi = kisi_sayilari(iss, gizli)
+    simdi = time.time()
+    yonetici = g.get("metadata") == "yonetici"
+    with kilit:
+        if sayi is not None:
+            eski = [k for k, o in sohbet_odalari.items() if simdi - o["son"] > SOHBET_OMUR and not sayi.get(k)]
+            for k in eski:
+                del sohbet_odalari[k]
+            if eski:
+                sohbet_kaydet()
+        l = [{
+            "kod": k, "ad": o["ad"], "sifreli": bool(o["ozet"]), "kuran": o["kuranAd"],
+            "benim": o["kuran"] == g["sub"],
+            "sor": bool(o["ozet"]) and not yonetici and g["sub"] not in (o["kuran"], *o["girenler"]),
+            "kisi": None if sayi is None else sayi.get(k, 0),
+        } for k, o in sorted(sohbet_odalari.items(), key=lambda x: x[1]["zaman"])]
+    return 200, {"odalar": l, "geyik": None if sayi is None else sayi.get("daltoncycles", 0)}
+
+
+def oda_sade(ad):
+    s = ad.lower().replace("i\u0307", "i").translate(str.maketrans("ığüşöç", "igusoc"))
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def oda_kur(istek):
+    g, _, _, hata = sohbet_kisi(istek)
+    if hata:
+        return hata
+    ad = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f<>]", " ", str(istek.get("ad", "")))).strip()[:30]
+    if len(ad) < 2:
+        return 400, {"hata": "oda adi"}
+    sifre = str(istek.get("sifre") or "").strip()[:64]
+    yonetici = g.get("metadata") == "yonetici"
+    kuran = "yonetici" if yonetici else g["sub"]
+    sade = oda_sade(ad)[:20].strip("-") or "oda"
+    tuz = secrets.token_hex(16)
+    ozet = sifre_ozeti(sifre, tuz) if sifre else ""
+    with kilit:
+        if any(o["ad"] == ad or (oda_sade(ad) and oda_sade(o["ad"]) == oda_sade(ad)) for o in sohbet_odalari.values()):
+            return 409, {"hata": "bu ad var"}
+        if len(sohbet_odalari) >= SOHBET_TOPLAM or (
+                not yonetici and sum(o["kuran"] == kuran for o in sohbet_odalari.values()) >= SOHBET_KISI_SINIRI):
+            return 429, {"hata": "oda siniri"}
+        kod = f"sohbet-{sade}-{secrets.token_hex(3)}"
+        sohbet_odalari[kod] = {"ad": ad, "kuran": kuran, "kuranAd": str(g.get("name") or "Biri")[:40], "tuz": tuz,
+                               "ozet": ozet, "girenler": [], "zaman": time.time(), "son": time.time()}
+        sohbet_kaydet()
+    print(f"sohbet odasi kuruldu: {kod}", flush=True)
+    return 200, {"kod": kod, "ad": ad}
+
+
+def oda_gir(istek):
+    """Sohbet odasina giris jetonu. Kuran, sadece bu odada yetkili olur."""
+    g, _, gizli, hata = sohbet_kisi(istek)
+    if hata:
+        return hata
+    kod = str(istek.get("kod", ""))
+    kimlik = g["sub"]
+    yonetici = g.get("metadata") == "yonetici"
+    simdi = time.time()
+    with kilit:
+        o = sohbet_odalari.get(kod)
+        if not o:
+            return 404, {"hata": "oda yok"}
+        o = dict(o)
+    kuran = o["kuran"] == kimlik
+    if o["ozet"] and not yonetici and not kuran and kimlik not in o["girenler"]:
+        sifre = str(istek.get("sifre") or "").strip()[:64]
+        if not sifre:
+            return 401, {"hata": "sifre gerekli"}
+        with kilit:
+            d = [t for t in sohbet_deneme.get((kimlik, kod), []) if simdi - t < 300]
+            if len(d) >= 5:
+                return 429, {"hata": "cok deneme"}
+            sohbet_deneme[(kimlik, kod)] = d + [simdi]
+        if not hmac.compare_digest(sifre_ozeti(sifre, o["tuz"]), o["ozet"]):
+            return 401, {"hata": "sifre yanlis"}
+        sohbet_deneme.pop((kimlik, kod), None)
+    with kilit:
+        o = sohbet_odalari.get(kod)
+        if not o:
+            return 404, {"hata": "oda yok"}
+        if o["ozet"] and not yonetici and not kuran and kimlik not in o["girenler"]:
+            o["girenler"].append(kimlik)
+        o["son"] = simdi
+        sohbet_kaydet()
+        ad = o["ad"]
+    if yonetici:
+        return 200, {"ad": ad}  # yonetici jetonunu kendi uretir
+    yeni = dict(g)
+    yeni["nbf"] = int(simdi) - 600
+    yeni["exp"] = min(int(g["exp"]), int(simdi) + 30 * 86400)
+    yeni["sohbet"] = 1
+    v = dict(g.get("video") or {})
+    v["room"] = kod
+    v["roomJoin"] = True
+    if kuran:
+        v["roomAdmin"] = True
+        yeni["metadata"] = "yetkili"
+    yeni["video"] = v
+    return 200, {"ad": ad, "jeton": jeton_imzala(yeni, gizli)}
+
+
+def oda_sil(istek):
+    g, iss, gizli, hata = sohbet_kisi(istek)
+    if hata:
+        return hata
+    kod = str(istek.get("kod", ""))
+    with kilit:
+        o = sohbet_odalari.get(kod)
+        if not o:
+            return 404, {"hata": "oda yok"}
+        if g.get("metadata") != "yonetici" and o["kuran"] != g["sub"]:
+            return 403, {"hata": "yetki yok"}
+        del sohbet_odalari[kod]
+        sohbet_kaydet()
+    try:
+        livekit_istek(iss, gizli, "DeleteRoom", {"room": kod}, kod)
+    except Exception as e:
+        print("oda bostu ya da kapatilamadi:", e, flush=True)
+    print(f"sohbet odasi silindi: {kod}", flush=True)
+    return 200, {"tamam": True}
 
 
 def jeton_dogrula(jeton):
@@ -401,6 +606,14 @@ class Isleyici(BaseHTTPRequestHandler):
             return self.gonder(*davet_takas(istek))
         if p == ["oda"]:
             return self.gonder(*oda_jetonu(istek))
+        if p == ["odalar"]:
+            return self.gonder(*odalar_listesi(istek))
+        if p == ["oda-kur"]:
+            return self.gonder(*oda_kur(istek))
+        if p == ["oda-gir"]:
+            return self.gonder(*oda_gir(istek))
+        if p == ["oda-sil"]:
+            return self.gonder(*oda_sil(istek))
         if p == ["ac"]:
             return self.gonder(*ac(istek))
         if len(p) == 2 and p[0] == "k" and KOD.match(p[1]):
@@ -441,8 +654,12 @@ def main():
     a.add_argument("--ayar", action="append", default=[], help="LiveKit ayar dosyasi (birden cok olabilir)")
     a.add_argument("--anahtar", action="append", default=[], help="KEY:SECRET (test icin)")
     a.add_argument("--durum", default=os.environ.get("STATE_DIRECTORY", "/var/lib/daltoncycles-aile"), help="kullanilan davet listesi klasoru")
+    a.add_argument("--livekit", default="http://127.0.0.1:7880", help="LiveKit sunucusunun yerel adresi")
     x = a.parse_args()
+    global livekit_adres
+    livekit_adres = x.livekit.rstrip("/")
     kullanilan_yukle(x.durum)
+    sohbet_yukle(x.durum)
     for y in x.ayar or ["/etc/livekit/ayar.yaml"]:
         anahtarlar.update(ayar_oku(y))
     for s in x.anahtar:

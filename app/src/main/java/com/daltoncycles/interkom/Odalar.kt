@@ -34,10 +34,21 @@ object Odalar {
     /** Herkes icin: secili oda (Geyik odasi ya da bir rota odasi). */
     fun uygula(ctx: Context, g: Giris?) {
         val a = aktif(ctx)
-        Jeton.ODA = if (a == Jeton.ANA_ODA || a.startsWith("rota-")) a else Jeton.ANA_ODA
+        Jeton.ODA = if (a == Jeton.ANA_ODA || a.startsWith("rota-") || a.startsWith("sohbet-")) a else Jeton.ANA_ODA
     }
 
     fun rotadaMi() = Jeton.ODA.startsWith("rota-")
+    fun sohbetteMi() = Jeton.ODA.startsWith("sohbet-")
+
+    /** Rotaya ozel ayarlarin ve lider devrinin gecerli oldugu odalar (Geyik haric). */
+    fun rotaKurali() = rotadaMi() || sohbetteMi()
+
+    /** Liderin geri yukleyecegi son rota: her sohbet odasinin kendi rotasi var, Geyik'inkiyle karismaz. */
+    fun sonRotaAnahtari() = if (sohbetteMi()) "${SesServisi.SON_ROTA}_${Jeton.ODA}" else SesServisi.SON_ROTA
+
+    fun sohbetAdiKoy(ctx: Context, oda: String, ad: String) = k(ctx).edit().putString("sohbetAdi", "$oda\t$ad").apply()
+    fun sohbetAdi(ctx: Context): String =
+        k(ctx).getString("sohbetAdi", "").orEmpty().takeIf { it.startsWith(Jeton.ODA + "\t") }?.substringAfter("\t") ?: "Sohbet odası"
 
     /** Rotanin ses odasi adi: rota-<ad>-<zaman> (sunucu: ^rota-[a-z0-9-]{1,40}$) */
     fun rotaOdasi(r: RotaBilgisi): String {

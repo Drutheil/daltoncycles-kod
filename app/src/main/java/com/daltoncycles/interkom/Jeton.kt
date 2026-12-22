@@ -33,6 +33,7 @@ object Jeton {
         sure: Long = 86400,
         rol: String = "",
         davet: Boolean = false,
+        oda: String = ODA,
     ): String {
         val bas = """{"alg":"HS256","typ":"JWT"}"""
         val yetki = when (rol) {
@@ -44,7 +45,7 @@ object Jeton {
         // Davet jetonu odaya giremez (roomJoin=false); sadece sunucuda bir kez kalici jetonla degistirilir.
         val govde = """{"iss":${json(anahtar)},"sub":${json(kimlik)},"name":${json(ad)}$ek,""" +
             """"nbf":${simdi - 600},"exp":${simdi + sure},""" + (if (davet) """"davet":1,""" else "") +
-            """"video":{"roomJoin":${!davet},"room":"$ODA","canPublish":true,"canSubscribe":true,"canPublishData":true$yetki}}"""
+            """"video":{"roomJoin":${!davet},"room":"$oda","canPublish":true,"canSubscribe":true,"canPublishData":true$yetki}}"""
         val veri = b64(bas.toByteArray()) + "." + b64(govde.toByteArray())
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(gizli.toByteArray(), "HmacSHA256")) }
         return veri + "." + b64(mac.doFinal(veri.toByteArray()))
