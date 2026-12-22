@@ -10,7 +10,6 @@ jobs:
       matrix:
         include:
           - { ad: yeni, eski: 0 }
-          - { ad: eski269, eski: 1 }
     name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
