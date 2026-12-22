@@ -112,7 +112,6 @@ class AracHaritasi(private val ctx: Context) {
             gm = harita
             harita.uiSettings.setAllGesturesEnabled(false)
             harita.uiSettings.isZoomControlsEnabled = false
-            harita.isTrafficEnabled = true
             harita.isBuildingsEnabled = false
             try { harita.setMapStyle(com.google.android.gms.maps.model.MapStyleOptions.loadRawResourceStyle(ctx, R.raw.harita_koyu)) } catch (e: Throwable) { }
             harita.moveCamera(GKamera.newLatLngZoom(GNokta(41.01, 28.98), 10f))
@@ -135,7 +134,7 @@ class AracHaritasi(private val ctx: Context) {
         val a = gorunenAlan ?: Rect(0, 0, en, boy)
         if (en == 0) return
         val ust = if (takip) a.top + (a.height() * 0.38f).toInt() else a.top
-        val alt = (boy - a.bottom).coerceAtLeast(0) + if (takip) (katman?.seritBoyu() ?: 0) else 0
+        val alt = (boy - a.bottom).coerceAtLeast(0) + (katman?.seritBoyu() ?: 0) // Google yazisi serit altinda kalmasin
         try { g.setPadding(a.left.coerceAtLeast(0), ust.coerceAtLeast(0), (en - a.right).coerceAtLeast(0), alt) } catch (e: Exception) { }
     }
 
@@ -147,7 +146,7 @@ class AracHaritasi(private val ctx: Context) {
     /** Hizlandikca harita uzaklasir, yavaslayinca yaklasir. */
     private fun yakinlik(): Float {
         val hiz = KonumTakip.hizKmh?.takeIf { System.currentTimeMillis() - KonumTakip.hizZamani < 8000 } ?: 0f
-        val temel = when { hiz > 100 -> 14.6; hiz > 70 -> 15.2; hiz > 40 -> 15.8; else -> 16.4 }
+        val temel = when { hiz > 100 -> 15.0; hiz > 70 -> 15.6; hiz > 40 -> 16.2; else -> 16.8 }
         return (temel + yakinlikFarki).coerceIn(5.0, 19.0).toFloat()
     }
 
@@ -165,6 +164,9 @@ class AracHaritasi(private val ctx: Context) {
     private fun googleCiz(g: com.google.android.gms.maps.GoogleMap, ben: Nokta?) {
         gCizim.yon = yon() ?: 0f
         if (gCizim.guncelle(g)) ilk = true
+        // Surerken trafik renkleri sari rotayi bastiriyor: rota varken trafik sadece "rotanin tamami" gorunumunde
+        val trafik = SesServisi.rota.value == null || !takip
+        if (g.isTrafficEnabled != trafik) g.isTrafficEnabled = trafik
         when {
             takip && ben != null -> {
                 bosluguAyarla()

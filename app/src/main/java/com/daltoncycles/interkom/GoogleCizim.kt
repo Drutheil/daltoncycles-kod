@@ -49,8 +49,8 @@ class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim, priva
             kenar = null; cizgi = null
             if (r != null && r.cizgi.size >= 2) {
                 val noktalar = r.cizgi.map { LatLng(it.lat, it.lon) }
-                kenar = g.addPolyline(PolylineOptions().addAll(noktalar).color(ZEMIN).width(10 * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(1f))
-                cizgi = g.addPolyline(PolylineOptions().addAll(noktalar).color(SARI).width(6 * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(2f))
+                kenar = g.addPolyline(PolylineOptions().addAll(noktalar).color(ZEMIN).width((if (okla) 17 else 10) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(1f))
+                cizgi = g.addPolyline(PolylineOptions().addAll(noktalar).color(SARI).width((if (okla) 11 else 6) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(2f))
             }
             r?.duraklar?.forEachIndexed { i, n ->
                 val yazi = if (i == 0) "B" else if (i == r.duraklar.size - 1) "V" else "$i"

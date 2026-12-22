@@ -117,7 +117,7 @@ class AracKatmani(ctx: Context) : View(ctx) {
         p.color = PANEL; c.drawRoundRect(k, 18 * d, 18 * d, p)
         val r = 13 * d
         val y = k.top + 25 * d
-        val yari = en / 2 - r - 14 * d
+        val yari = en / 2 - r - 26 * d
         p.color = Color.parseColor("#3A3F50"); p.strokeWidth = 3 * d
         c.drawLine(k.left + 14 * d, y, k.right - 14 * d, y, p)
         // Gidis yonu oku
@@ -153,7 +153,8 @@ class AracKatmani(ctx: Context) : View(ctx) {
         if (a.height() < 120 * d) return
         val sinir = YolIzleyici.hizSiniri.value
         val asti = sinir != null && h >= sinir * 1.1f + 3
-        val k = RectF(a.left, alt - 62 * d, a.left + 70 * d, alt)
+        val y0 = alt - 24 * d // altinda Google yazisi var, kapatma
+        val k = RectF(a.left, y0 - 62 * d, a.left + 70 * d, y0)
         p.color = if (asti) KIRMIZI else PANEL; c.drawRoundRect(k, 16 * d, 16 * d, p)
         p.color = Color.WHITE; p.typeface = kalin; p.textAlign = Paint.Align.CENTER; p.textSize = 29 * d
         c.drawText("${h.roundToInt()}", k.centerX(), k.top + 35 * d, p)

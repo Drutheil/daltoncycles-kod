@@ -144,6 +144,8 @@ class AracHaritaTest {
         val harita = AracHaritasi(ctx)
         harita.gorunenAlan = android.graphics.Rect(430, 100, 1270, 610)
         fun kare(ad: String): Bitmap? {
+            // Kuyrukta bekleyen eski kareleri at
+            repeat(6) { okuyucu.acquireLatestImage()?.close(); Thread.sleep(120) }
             for (i in 0 until 40) {
                 val img = okuyucu.acquireLatestImage()
                 if (img != null) {
