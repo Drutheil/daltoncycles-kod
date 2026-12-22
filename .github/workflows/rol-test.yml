@@ -9,14 +9,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: yeni-google, ref: test-269, hedef: google_apis }
-          - { ad: eski267-google, ref: 330739b0, hedef: google_apis }
-          - { ad: yeni-googlesiz, ref: test-269, hedef: default }
+          - { ad: yeni, eski: 0 }
+          - { ad: eski269, eski: 1 }
     name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - run: git checkout -q ${{ matrix.ref }} 2>/dev/null || git checkout -q $(git rev-parse ${{ matrix.ref }}); git log --oneline -1
+      - if: matrix.eski == 1
+        run: E=$(git log --format=%H -1 --grep="2.69, kod 87"); git checkout -q $E -- app/src/main && git log --oneline -1 $E
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -31,8 +31,8 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: ${{ matrix.hedef }}
+          target: google_apis
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: for n in 1 2 3; do adb shell am force-stop com.daltoncycles.interkom; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.RolCihazTest && echo "SONUC $n GECTI" || echo "SONUC $n KALDI"; echo COKME-BAS; adb logcat -d -b crash | tail -60; adb logcat -d | grep -E "ANR in|am_kill|Killing|has died|lowmemorykiller|Reason:" | grep -i "dalton\|Reason\|lowmem" | tail -15; echo COKME-SON; adb logcat -b all -c; done
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.SesCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -260
