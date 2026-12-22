@@ -385,6 +385,9 @@ class SesServisi : Service() {
                 if (sesIsleyiciOdasi !== yeni) {
                     sesIsleyiciOdasi = yeni
                     try {
+                        // Oda nesnesi uygulama boyunca tek, servis ise her giriste yeni: eski servisin alicisi kalirsa
+                        // gelen sesler kapanmis servise gidip kaybolur
+                        yeni.unregisterByteStreamHandler(ODA_SES_KONUSU)
                         yeni.registerByteStreamHandler(ODA_SES_KONUSU) { okuyucu, _ ->
                             kapsam.launch {
                                 try {
