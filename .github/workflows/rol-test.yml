@@ -1,5 +1,6 @@
 name: RolTest
 on: { push: { branches: [test-269] } }
+permissions: { contents: write }
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -34,4 +35,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.SesCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -260
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.YonCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; for i in 1-ana-ileri 2-ana-kuzey 3-buyuk-ileri 4-buyuk-kuzey; do adb pull /data/local/tmp/yon-$i.png; done; adb logcat -d -b crash | tail -40; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -120
+      - if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "ekran-yon-${{ github.run_number }}" yon-*.png --prerelease --title ekran --notes gecici
