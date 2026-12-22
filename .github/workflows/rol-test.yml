@@ -1,0 +1,32 @@
+name: RolTest
+on: { push: { branches: [rol-test] } }
+permissions: { contents: write }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { MAPS_KEY: "${{ secrets.MAPS_KEY }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: gradle --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          curl -sSL https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz | tar xz livekit-server
+          nohup ./livekit-server --dev --bind 0.0.0.0 --node-ip $(hostname -I | awk '{print $1}') > sunucu.log 2>&1 &
+          nohup python3 sunucu/aile/aile.py --port 8090 --ayar /yok --anahtar devkey:secret --durum /tmp/aile-durum > aile.log 2>&1 &
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.AracHaritaTest; S=$?; for i in 1-acilis 2-surus 3-mesaj 4-basla 5-rota; do adb pull /data/local/tmp/arac-$i.png; done; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | grep -v "anons sesi" | tail -250; exit $S
+      - if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: tail -40 aile.log; gh release create "ekran-${{ github.run_number }}" arac-*.png --prerelease --title ekran --notes gecici
