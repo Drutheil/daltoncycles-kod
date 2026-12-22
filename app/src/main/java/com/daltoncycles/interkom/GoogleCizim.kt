@@ -21,12 +21,12 @@ import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
 
 /** Google haritasinin uzerine rota, duraklar, kisiler ve uyarilari cizer (MapLibre'deki HaritaCizim'in karsiligi). */
-class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim, private val okla: Boolean = false) {
+class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim, private val okla: Boolean = false, private val kalin: Boolean = okla) {
     private val d = ctx.resources.displayMetrics.density
     private val SARI = Color.parseColor("#FFC93C")
     private val ZEMIN = Color.parseColor("#0E0F14")
 
-    /** okla: arac ekraninda kendi isaretin gidis yonunu gosteren oktur. */
+    /** okla: kendi isaretin gidis yonunu gosteren oktur. */
     var yon = 0f
 
     private var kenar: Polyline? = null
@@ -49,8 +49,8 @@ class GoogleCizim(private val ctx: Context, private val veri: HaritaCizim, priva
             kenar = null; cizgi = null
             if (r != null && r.cizgi.size >= 2) {
                 val noktalar = r.cizgi.map { LatLng(it.lat, it.lon) }
-                kenar = g.addPolyline(PolylineOptions().addAll(noktalar).color(ZEMIN).width((if (okla) 17 else 10) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(1f))
-                cizgi = g.addPolyline(PolylineOptions().addAll(noktalar).color(SARI).width((if (okla) 11 else 6) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(2f))
+                kenar = g.addPolyline(PolylineOptions().addAll(noktalar).color(ZEMIN).width((if (kalin) 17 else 10) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(1f))
+                cizgi = g.addPolyline(PolylineOptions().addAll(noktalar).color(SARI).width((if (kalin) 11 else 6) * d).startCap(RoundCap()).endCap(RoundCap()).jointType(com.google.android.gms.maps.model.JointType.ROUND).zIndex(2f))
             }
             r?.duraklar?.forEachIndexed { i, n ->
                 val yazi = if (i == 0) "B" else if (i == r.duraklar.size - 1) "V" else "$i"

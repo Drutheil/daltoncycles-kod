@@ -149,7 +149,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var navAlt: TextView
     private lateinit var aramaSatiriV: View
     private lateinit var ortaAlan: FrameLayout
-    private var anaHarita: AnaHarita? = null
+    internal var anaHarita: AnaHarita? = null
+        private set
+    private var yonDugme: FrameLayout? = null
+    private fun yonIkonu() { (yonDugme?.getChildAt(0) as? ImageView)?.setImageResource(HaritaYonu.ikon(this)) }
     private var etkin = false
     private var sonHaritaGoster: Boolean? = null
     private var basladi = false
@@ -366,6 +369,11 @@ class MainActivity : ComponentActivity() {
         sag.addView(hizYazi, LinearLayout.LayoutParams(SAR, SAR))
         sag.addView(ikonDugme(R.drawable.i_konum, SARI, Color.parseColor("#F2141417"), 44) { anaHarita?.konumumaDon() }
             .apply { tag = "konumumaDon"; contentDescription = "Konumuma dön"; elevation = dp(4).toFloat() },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(10) })
+        // Kuzey ustte / gidilen yon ustte
+        if (BuildConfig.GOOGLE_HARITA) sag.addView(ikonDugme(HaritaYonu.ikon(this), BEYAZ, Color.parseColor("#F2141417"), 44) {
+            val m = HaritaYonu.degistir(this); yonIkonu(); anaHarita?.yonDegisti(); uyar(m)
+        }.apply { tag = "haritaYon"; contentDescription = "Harita yönü: kuzey ya da ileri"; elevation = dp(4).toFloat(); yonDugme = this },
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(10) })
         sag.addView(ikonDugme(R.drawable.i_harita, BEYAZ, Color.parseColor("#F2141417"), 44) { startActivity(Intent(this, HaritaActivity::class.java)) }
             .apply { tag = "haritaAc"; contentDescription = "Büyük harita"; elevation = dp(4).toFloat() },
@@ -2427,6 +2435,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         etkin = true
+        yonIkonu()
         if (acikSayfa == null) anaHarita?.onResume()
         val n = davetSiradaki
         if (n >= 0) {

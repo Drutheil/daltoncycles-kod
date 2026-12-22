@@ -36,7 +36,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     private var gView: com.google.android.gms.maps.MapView? = null
     private var gm: com.google.android.gms.maps.GoogleMap? = null
     private val gVeri by lazy { HaritaCizim(ctx) }
-    private val gCizim by lazy { GoogleCizim(ctx, gVeri) }
+    private val gCizim by lazy { GoogleCizim(ctx, gVeri, okla = true, kalin = false) }
     private var gBasladi = false
     init {
         if (google) {
@@ -53,7 +53,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
                     g.uiSettings.isTiltGesturesEnabled = false
                     try { g.setMapStyle(com.google.android.gms.maps.model.MapStyleOptions.loadRawResourceStyle(ctx, R.raw.harita_koyu)) } catch (e: Throwable) {}
                     // Ust arama ve alt panel haritanin ustunde: kamera merkezi gorunen alana gelsin
-                    g.setPadding(0, (130 * yogunluk).toInt(), 0, (230 * yogunluk).toInt())
+                    bosluk(g)
                     // Kullanici haritayi kaydirirsa takip 20 sn duraklar
                     g.setOnCameraMoveStartedListener { neden ->
                         if (neden == com.google.android.gms.maps.GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) elleOynandi = System.currentTimeMillis()
@@ -115,6 +115,19 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
     private var elleOynandi = 0L
     private var ilkKamera = true
 
+    /** Ileri modunda isaretin ekranin altina yakin durur: onundeki yol daha uzun gorunur. */
+    private fun bosluk(g: com.google.android.gms.maps.GoogleMap) {
+        val ust = (130 * yogunluk).toInt(); val alt = (230 * yogunluk).toInt()
+        val kalan = (kutu.height - ust - alt).coerceAtLeast(0)
+        g.setPadding(0, ust + if (HaritaYonu.kuzeyMi(ctx)) 0 else (kalan * 0.4f).toInt(), 0, alt)
+    }
+
+    /** Kuzey / ileri tusuna basildi: takibi hemen yeni yonle acar. */
+    fun yonDegisti() { elleOynandi = 0L; gSon = 0L; googleGuncelle() }
+
+    /** Test icin: haritanin o anki donusu. */
+    val kameraYonu: Float? get() = gm?.cameraPosition?.bearing
+
     /** Konumuma don dugmesi: takibi hemen geri acar. */
     fun konumumaDon() {
         elleOynandi = 0L; ilkKamera = true; gSon = 0L
@@ -166,8 +179,9 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         val g = gm ?: return
         if (!calisiyor) return
         val simdi = System.currentTimeMillis()
-        if (simdi - gSon < if (Navigasyon.aktif()) 1000 else if (Rol.yolcuMu(ctx)) 5000 else 2500) return
+        if (simdi - gSon < if (Navigasyon.aktif() || !HaritaYonu.kuzeyMi(ctx)) 1000 else if (Rol.yolcuMu(ctx)) 5000 else 2500) return
         gSon = simdi
+        gCizim.yon = HaritaYonu.gidis()
         gCizim.guncelle(g)
         if (navCiz(g, simdi)) return
         if (simdi - elleOynandi < 20_000) return
@@ -177,7 +191,11 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         val hiz = KonumTakip.hizKmh ?: 0f
         val yakin = if (sim.isNotEmpty()) 14f else when { hiz > 90 -> 13f; hiz > 50 -> 14f; else -> 15f }
         if (ben != null) {
-            val hedef = com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon), if (ilkKamera) yakin else g.cameraPosition.zoom.coerceAtLeast(12f))
+            bosluk(g)
+            val hedef = com.google.android.gms.maps.CameraUpdateFactory.newCameraPosition(
+                com.google.android.gms.maps.model.CameraPosition.Builder().target(com.google.android.gms.maps.model.LatLng(ben.lat, ben.lon))
+                    .zoom(if (ilkKamera) yakin else g.cameraPosition.zoom.coerceAtLeast(12f))
+                    .bearing(if (sim.isNotEmpty()) 0f else HaritaYonu.kamera(ctx)).tilt(if (sim.isNotEmpty()) 0f else HaritaYonu.egim(ctx)).build())
             if (ilkKamera) g.moveCamera(hedef) else g.animateCamera(hedef, 900, null)
             ilkKamera = false
             hazir = true; bekliyor.visibility = android.view.View.GONE
