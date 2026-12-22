@@ -45,7 +45,8 @@ class OdaCihazTest {
     }
 
     private fun kisi() = SesServisi.durum.value.kisiler.size
-    private fun bagli(oda: (String) -> Boolean) = SesServisi.durum.value.bagli && oda(Jeton.ODA)
+    private fun bagli(oda: (String) -> Boolean) = SesServisi.durum.value.bagli && oda(Jeton.ODA) &&
+        Jeton.alan(SesServisi.odaJetonu.orEmpty(), "room") == Jeton.ODA
     private fun ekran(ad: String) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("screencap -p /data/local/tmp/oda-$ad.png").use {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
     }
@@ -73,7 +74,7 @@ class OdaCihazTest {
             fun pencere(vararg yaz: Pair<String, String>) = e.onActivity { a ->
                 val p = a.odaPencere!!
                 yaz.forEach { p.window!!.decorView.findViewWithTag<EditText>(it.first).setText(it.second) }
-                p.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+                p.window!!.decorView.findViewWithTag<View>("odaTamam").performClick()
             }
             fun hata(): String { var h = ""; e.onActivity { h = it.odaPencere!!.window!!.decorView.findViewWithTag<TextView>("odaHata").text.toString() }; return h }
             Thread.sleep(4500)

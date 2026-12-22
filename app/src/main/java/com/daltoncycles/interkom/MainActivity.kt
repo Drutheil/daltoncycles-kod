@@ -1499,32 +1499,38 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun odaAlani(ipucu: String, etiketi: String, sifre: Boolean) = EditText(this).apply {
-        tag = etiketi; hint = ipucu; maxLines = 1
+        tag = etiketi; hint = ipucu; maxLines = 1; textSize = 16f
+        setTextColor(BEYAZ); setHintTextColor(SOLUK)
+        background = kutu(ZEMIN, 14, CIZGI); setPadding(dp(14), dp(14), dp(14), dp(14))
         filters = arrayOf(android.text.InputFilter.LengthFilter(if (sifre) 40 else 30))
         inputType = android.text.InputType.TYPE_CLASS_TEXT or
             if (sifre) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        typeface = android.graphics.Typeface.DEFAULT // sifre alani daktilo yazisina donmesin
     }
 
     /** Hata olursa pencere acik kalir, hata altta yazar. is_: (hatayi goster, kapat) */
     private fun odaPenceresi(baslik: String, aciklama: String, dugmeAdi: String, alanlar: List<EditText>, is_: ((String) -> Unit, () -> Unit) -> Unit) {
         val hata = yazi("", 13f, KIRMIZI).apply { tag = "odaHata"; visibility = View.GONE }
-        val govde = dikey().apply {
-            setPadding(dp(22), dp(6), dp(22), 0)
-            alanlar.forEach { addView(it, olcu(DOLU, SAR, ust = 6)) }
-            addView(hata, olcu(DOLU, SAR, ust = 6))
+        val govde = dikey().apply { setPadding(dp(20), dp(20), dp(20), dp(12)) }
+        govde.addView(yazi(baslik, 21f, BEYAZ, kalin = true))
+        govde.addView(yazi(aciklama, 13f, SOLUK).apply { setLineSpacing(0f, 1.15f) }, olcu(DOLU, SAR, ust = 4))
+        alanlar.forEach { govde.addView(it, olcu(DOLU, SAR, ust = 12)) }
+        govde.addView(hata, olcu(DOLU, SAR, ust = 8))
+        val p = android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar).setView(govde).create()
+        val b = dugme(dugmeAdi, SARI, KOYU, 16f) {}.apply { tag = "odaTamam" }
+        b.setOnClickListener {
+            b.isEnabled = false; b.alpha = 0.5f; hata.visibility = View.GONE
+            is_({ m -> b.isEnabled = true; b.alpha = 1f; hata.text = m; hata.visibility = View.VISIBLE }, { if (!isFinishing) p.dismiss() })
         }
-        val p = android.app.AlertDialog.Builder(this).setTitle(baslik).setMessage(aciklama).setView(govde)
-            .setPositiveButton(dugmeAdi, null).setNegativeButton("Vazgeç", null).create()
-        p.setOnShowListener {
-            val b = p.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
-            b.setOnClickListener {
-                b.isEnabled = false; hata.visibility = View.GONE
-                is_({ m -> b.isEnabled = true; hata.text = m; hata.visibility = View.VISIBLE }, { if (!isFinishing) p.dismiss() })
-            }
-        }
+        govde.addView(b, olcu(DOLU, dp(52), ust = 16))
+        govde.addView(dugme("Vazgeç", Color.TRANSPARENT, SOLUK, 15f) { p.dismiss() }, olcu(DOLU, dp(46), ust = 4))
+        p.setOnShowListener { p.window?.setBackgroundDrawable(kutu(YUZEY, 24)) }
         odaPencere = p
         p.show()
+        p.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        alanlar.first().requestFocus()
     }
+
     /** Testler icin: son uretilen davet. */
     val sonDavet: String? get() = lastDavet
     val davetAlani: EditText get() = davetAd
@@ -1835,7 +1841,7 @@ class MainActivity : ComponentActivity() {
                 else -> SOLUK
             },
         )
-        val odaAdi = if (Odalar.sohbetteMi()) "SOHBET ODASI · " + Odalar.sohbetAdi(this) else if (Odalar.rotadaMi()) "ROTA ODASI · " + (SesServisi.rota.value?.ad ?: "") else "GEYİK ODASI"
+        val odaAdi = if (Odalar.sohbetteMi()) "ODA · " + Odalar.sohbetAdi(this) else if (Odalar.rotadaMi()) "ROTA ODASI · " + (SesServisi.rota.value?.ad ?: "") else "GEYİK ODASI"
         hat.text = (odaAdi + (if (d.bagli) "  ● CANLI" else "") + (if (yolcu) "  · YOLCU" else "  · SÜRÜCÜ")).uppercase(java.util.Locale("tr"))
         hat.setTextColor(if (d.bagli) SARI else SOLUK)
 
