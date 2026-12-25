@@ -8,8 +8,31 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Kaba ya da dururken oynayan noktalar haritadaki yerini ziplatmasin. */
+class KonumSuzgeci {
+    private var zaman = 0L
+    private var dogruluk = Float.MAX_VALUE
+
+    fun kabul(yeniDogruluk: Float?, hizMs: Float?, farkM: Float?, simdi: Long): Boolean {
+        val d = yeniDogruluk ?: 50f
+        // Ilk nokta ya da uzun suredir guncellenmedi: ne gelirse al, harita donup kalmasin
+        if (farkM != null && zaman != 0L && simdi - zaman < 10_000) {
+            if (d > 35f && d > dogruluk * 1.5f) return false
+            // Dururken GPS'in kendi oynamasi
+            if (hizMs != null && hizMs < 0.8f && farkM < d.coerceIn(3f, 12f) && d > dogruluk * 0.7f) {
+                zaman = simdi
+                return false
+            }
+        }
+        zaman = simdi
+        dogruluk = d
+        return true
+    }
+}
 
 /** Telefonun kendi konumu. Ses servisi ve harita ekrani birlikte kullanir. */
 object KonumTakip {
@@ -26,12 +49,20 @@ object KonumTakip {
     private var sonGps = 0L
     private var uygulama: Context? = null
 
+    private val suzgec = KonumSuzgeci()
+
     private val dinleyici = LocationListener { l: Location ->
         // Hassas konum: GPS varken baz istasyonu / Wi-Fi konumu (kaba) kabul edilmez
         val simdi = System.currentTimeMillis()
         if (l.provider == LocationManager.GPS_PROVIDER) sonGps = simdi
         else if (simdi - sonGps < 15_000) return@LocationListener
-        benim.value = Nokta(l.latitude, l.longitude)
+        val onceki = benim.value
+        val fark = if (onceki == null) null else FloatArray(1).also {
+            Location.distanceBetween(onceki.lat, onceki.lon, l.latitude, l.longitude, it)
+        }[0]
+        if (suzgec.kabul(if (l.hasAccuracy()) l.accuracy else null, if (l.hasSpeed()) l.speed else null, fark, SystemClock.elapsedRealtime())) {
+            benim.value = Nokta(l.latitude, l.longitude)
+        }
         if (l.provider == LocationManager.GPS_PROVIDER) uygulama?.let { Benzin.konum(it, l) }
         if (l.hasSpeed()) {
             hizKmh = l.speed * 3.6f

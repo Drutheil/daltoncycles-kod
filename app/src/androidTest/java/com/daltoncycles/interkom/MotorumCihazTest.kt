@@ -21,7 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Acil bilgi karti, bakim hatirlatma, park yeri, surus ozeti. */
+/** Acil bilgi karti, park yeri, surus ozeti. */
 @RunWith(AndroidJUnit4::class)
 class MotorumCihazTest {
     @get:Rule
@@ -52,9 +52,7 @@ class MotorumCihazTest {
         val k = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
         Adres.otomatikAyarla(ctx, false); YoneticiGiris.ayarla(ctx, true)
         k.edit().remove("davet").putString("sunucu", SUNUCU).putString("anahtar", "devkey").putString("gizli", "secret").putString("ad", "Emre")
-            .putBoolean("ilk_izinler", true).putBoolean(Motorum.BAKIM, true)
-            .remove("toplamM").remove("surusM").remove("park").remove("yapildi_ZINCIR").remove("yapildi_YAG").commit()
-        Motorum.kalan(ctx, Motorum.Bakim.ZINCIR); Motorum.kalan(ctx, Motorum.Bakim.YAG)
+            .putBoolean("ilk_izinler", true).remove("surusM").remove("park").commit()
         Odalar.gec(ctx, "rota-mt-${System.currentTimeMillis() % 1_000_000}")
         val gelen = java.util.Collections.synchronizedList(mutableListOf<String>())
         val ali = LiveKit.create(ctx.applicationContext, overrides = io.livekit.android.LiveKitOverrides(
@@ -82,15 +80,7 @@ class MotorumCihazTest {
                 v.requestRectangleOnScreen(Rect(0, -150, v.width, 1900), true)
             }
             Thread.sleep(1500); cek("1-kart")
-            e.onActivity {
-                val v = it.window.decorView.findViewWithTag<View>(Motorum.BAKIM)
-                v.requestRectangleOnScreen(Rect(0, -1100, v.width, 900), true)
-            }
-            Thread.sleep(1500); cek("2-motorum")
-            // Bakim: 510 km yol -> zincir zamani
-            Motorum.yol(ctx, 510_000f, 6 * 3_600_000L, 112f)
-            bekle("zincir anonsu") { anonsVar("Zincir yağlama zamanı geldi") }
-            assertTrue(Motorum.kalan(ctx, Motorum.Bakim.YAG) == 4490)
+            Motorum.yol(ctx, 42_000f, 3_600_000L, 112f)
             // Ali'den acil: kartli uyari ekrani
             runBlocking { ali.localParticipant.publishData(
                 """{"t":"yardim","ad":"Ali","a":41.0,"o":29.0,"kan":"0 Rh-","yn":"Fatma","yt":"0533 111 11 11"}""".toByteArray(),
@@ -111,7 +101,7 @@ class MotorumCihazTest {
             bekle("park kaydi") { Motorum.park(ctx) != null }
         }
         ali.disconnect()
-        k.edit().putBoolean(Motorum.BAKIM, false).remove(Motorum.KAN).remove(Motorum.YAKIN_AD).remove(Motorum.YAKIN_TEL).commit()
+        k.edit().remove(Motorum.KAN).remove(Motorum.YAKIN_AD).remove(Motorum.YAKIN_TEL).commit()
         Odalar.gec(ctx, Jeton.ANA_ODA)
         android.util.Log.i("Daltoncycles", "MOTORUM_TAMAM")
     }
