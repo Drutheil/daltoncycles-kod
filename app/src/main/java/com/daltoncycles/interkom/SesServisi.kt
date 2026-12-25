@@ -1866,7 +1866,6 @@ class SesServisi : Service() {
                         Log.w("Daltoncycles", "konum gönderilemedi: $e")
                     }
                 }
-                Motorum.bakimUyarisi(this)?.let { anons(it) }
                 benzinBak(o)
                 pilBak(o)
                 if (basladi && n != null && durum.value.bagli && simdi - sonGeride >= 2000) {

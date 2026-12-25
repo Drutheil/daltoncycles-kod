@@ -757,44 +757,6 @@ class MainActivity : ComponentActivity() {
         addView(dugme("🏁  Son sürüşümün özeti", YUZEY2, BEYAZ, 15f) {
             Motorum.surus(this@MainActivity)?.let { surusGoster(it) } ?: uyar("Henüz sürüş kaydı yok")
         }.apply { tag = "surusOzeti" }, olcu(DOLU, dp(46), ust = 12))
-        // Bakim
-        val bakimKutu = dikey()
-        fun bakimKur() {
-            bakimKutu.removeAllViews()
-            if (!Motorum.bakimAcik(this@MainActivity)) return
-            for (b in Motorum.Bakim.values()) {
-                val zincir = b == Motorum.Bakim.ZINCIR
-                val adim = if (zincir) 100 else 500
-                val enAz = if (zincir) 200 else 1000
-                val yazisi = yazi("", 13f, BEYAZ)
-                fun yaz() {
-                    val kalan = Motorum.kalan(this@MainActivity, b)
-                    yazisi.text = "${b.ad}: her ${Motorum.aralik(this@MainActivity, b)} km · " + if (kalan > 0) "$kalan km kaldı" else "zamanı geldi"
-                }
-                yaz()
-                bakimKutu.addView(yazisi, olcu(DOLU, SAR, ust = 10))
-                bakimKutu.addView(android.widget.SeekBar(this@MainActivity).apply {
-                    max = if (zincir) 18 else 28 // 200..2000 ve 1000..15000
-                    progress = (Motorum.aralik(context, b) - enAz) / adim
-                    progressTintList = ColorStateList.valueOf(SARI)
-                    thumbTintList = ColorStateList.valueOf(SARI)
-                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(sb: android.widget.SeekBar?, d: Int, kullanici: Boolean) {
-                            if (kullanici) { k.edit().putInt(b.anahtar, enAz + d * adim).apply(); yaz() }
-                        }
-                        override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-                        override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
-                    })
-                }, olcu(DOLU, SAR, ust = 4))
-                bakimKutu.addView(dugme("✓ ${b.ad} yaptım", YUZEY2, BEYAZ, 13f) {
-                    Motorum.yapildi(this@MainActivity, b); yaz(); uyar("Sayaç yeniden başladı")
-                }, olcu(DOLU, dp(40), ust = 4))
-            }
-        }
-        addView(anahtarSatiri("Bakım hatırlatma", "Zincir ve yağ vakti gelince kaskta söyler. Yalnız uygulamanın saydığı km'ye bakar.",
-            Motorum.BAKIM, Motorum.bakimAcik(context)) { a -> k.edit().putBoolean(Motorum.BAKIM, a).apply(); bakimKur() }, olcu(DOLU, SAR, ust = 14))
-        bakimKur()
-        addView(bakimKutu)
     }
 
     private fun hizliSayfasi() = sayfa("Hızlı mesaj").apply {
