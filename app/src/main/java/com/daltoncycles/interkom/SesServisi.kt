@@ -1030,14 +1030,34 @@ class SesServisi : Service() {
 
     // ---------- Benzin ve sarj ----------
 
-    private fun benzinBak() {
+    /** Gruba gidecek benzin haberi; baglanti zayifken kaybolmasin diye gidene kadar bekler. */
+    private var bekleyenBenzin: Int? = null
+
+    private suspend fun benzinBak(o: Room) {
         val seviye = Benzin.yeniUyari(this)
-        if (seviye == 0) return
-        val km = Benzin.kalanKm(this)
-        anons(if (seviye == 2) "Benzin bitmek üzere, hemen benzin al" else "Benzin azalıyor, yaklaşık $km kilometre kaldı")
-        titret()
-        if (getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(Benzin.GRUBA, false)) {
-            yayinla(org.json.JSONObject().put("t", "benzin").put("km", km).toString())
+        if (seviye != 0) {
+            val km = Benzin.kalanKm(this)
+            anons(if (seviye == 2) "Benzin bitmek üzere, hemen benzin al" else "Benzin azalıyor, yaklaşık $km kilometre kaldı")
+            titret()
+            if (getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(Benzin.GRUBA, false)) bekleyenBenzin = km
+        }
+        val km = bekleyenBenzin ?: return
+        // Bu arada depo doldurulduysa haber iptal
+        if (Benzin.kalanKm(this) > km) { bekleyenBenzin = null; return }
+        if (gruba(o, org.json.JSONObject().put("t", "benzin").put("km", km).toString())) bekleyenBenzin = null
+    }
+
+    /** Yalnizca baglanti saglamken ve odada biri varken gonderir; gittiyse true. */
+    private suspend fun gruba(o: Room, veri: String): Boolean {
+        if (!durum.value.bagli || o.state != Room.State.CONNECTED || o.remoteParticipants.isEmpty()) return false
+        return try {
+            o.localParticipant.publishData(veri.toByteArray(), DataPublishReliability.RELIABLE, HIZLI_KONUSU)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Daltoncycles", "mesaj gönderilemedi: $e")
+            false
         }
     }
 
@@ -1045,7 +1065,7 @@ class SesServisi : Service() {
     private var pilZamani = 0L
 
     /** Sarj %15'in altina inince bir kez gruba haber verilir; sarja takilinca ya da %20'yi gecince sifirlanir. */
-    private fun pilBak() {
+    private suspend fun pilBak(o: Room) {
         val simdi = System.currentTimeMillis()
         if (testPil == null && simdi - pilZamani < 30_000) return
         pilZamani = simdi
@@ -1059,9 +1079,8 @@ class SesServisi : Service() {
         if (sarjda || yuzde >= 20) { pilUyarildi = false; return }
         if (yuzde >= 15 || pilUyarildi) return
         if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(PIL_GRUBA, true)) return
-        // Odada kimse yoksa bayrak kalkmaz: biri gelince haber verilir
-        if (oda?.remoteParticipants.isNullOrEmpty()) return
-        if (!yayinla(org.json.JSONObject().put("t", "pil").put("y", yuzde).toString())) return
+        // Gidemediyse (kimse yok, baglanti zayif) bayrak kalkmaz: sonra yeniden denenir
+        if (!gruba(o, org.json.JSONObject().put("t", "pil").put("y", yuzde).toString())) return
         pilUyarildi = true
         anons("Telefonunun şarjı yüzde $yuzde, gruba haber verildi")
     }
@@ -1815,8 +1834,8 @@ class SesServisi : Service() {
                         Log.w("Daltoncycles", "konum gönderilemedi: $e")
                     }
                 }
-                benzinBak()
-                pilBak()
+                benzinBak(o)
+                pilBak(o)
                 if (basladi && n != null && durum.value.bagli && simdi - sonGeride >= 2000) {
                     sonGeride = simdi
                     gerideBak(o, n, gk)
