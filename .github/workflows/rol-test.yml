@@ -35,7 +35,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: (for i in $(seq 1 600); do adb logcat -d -s Daltoncycles | grep -q ARAMA_HAZIR && break; sleep 1; done; adb emu gsm call 5551234; sleep 14; adb emu gsm cancel 5551234) & gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.BirakCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; adb pull /data/local/tmp/br-1-beklemede.png; adb logcat -d -b crash | tail -40; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -120
+          script: adb emu geo fix 29.0 41.0; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.MotorumCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; for i in 1-kart 2-motorum 3-acil 4-ozet; do adb pull /data/local/tmp/mt-$i.png; done; adb logcat -d -b crash | tail -40; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -100
       - if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "ekran-br-${{ github.run_number }}" br-*.png --prerelease --title ekran --notes gecici
+        run: gh release create "ekran-mt-${{ github.run_number }}" mt-*.png --prerelease --title ekran --notes gecici

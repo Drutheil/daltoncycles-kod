@@ -27,6 +27,7 @@ class UyariActivity : Activity() {
     private lateinit var baslik: TextView
     private lateinit var alt: TextView
     private lateinit var dugme: TextView
+    private lateinit var ara: TextView
     private var tur = ""
     private val izle = object : Runnable {
         override fun run() {
@@ -62,6 +63,12 @@ class UyariActivity : Activity() {
         kok.addView(baslik, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
         kok.addView(alt, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         kok.addView(dugme, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(36) })
+        ara = TextView(this).apply {
+            text = "📞 YAKININI ARA"; textSize = 20f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#C62828")); tag = "uyariAra"
+            background = GradientDrawable().apply { setColor(Color.parseColor("#F4F4F6")); cornerRadius = dp(60).toFloat() }
+        }
+        kok.addView(ara, LinearLayout.LayoutParams(-1, dp(72)).apply { topMargin = dp(30) })
         setContentView(kok)
         kok.sistemBosluguVer()
         goster(intent)
@@ -81,6 +88,13 @@ class UyariActivity : Activity() {
         tur = i.getStringExtra("tur").orEmpty()
         val ad = i.getStringExtra("ad").orEmpty().ifEmpty { "Biri" }
         dugme.visibility = if (tur == "acil_ben") android.view.View.VISIBLE else android.view.View.GONE
+        val kart = i.getStringExtra("kart").orEmpty()
+        val tel = i.getStringExtra("tel").orEmpty()
+        val acilMi = tur == "acil" || tur == "kaza"
+        ara.visibility = if (acilMi && tel.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+        ara.setOnClickListener {
+            try { startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", tel, null))) } catch (e: Exception) { }
+        }
         when (tur) {
             "acil_ben" -> {
                 zemin("#F0443E", "#B71F1B"); ikon.text = "🆘"
@@ -91,8 +105,9 @@ class UyariActivity : Activity() {
             "acil", "kaza" -> {
                 zemin("#F0443E", "#B71F1B"); ikon.text = if (tur == "kaza") "⚠" else "🆘"
                 baslik.text = if (tur == "kaza") "$ad kaza yapmış olabilir" else "$ad acil yardım istiyor"
-                alt.text = "Konumu haritada. Dokununca kapanır."
-                el.postDelayed({ finish() }, 5000)
+                alt.text = (if (kart.isNotEmpty()) "$kart\n\n" else "") + "Konumu haritada. Dokununca kapanır."
+                // Acil bilgi karti varsa okunabilsin diye kendiliginden kapanmaz
+                if (kart.isEmpty()) el.postDelayed({ finish() }, 5000)
             }
             "cozuldu" -> {
                 zemin("#2E9E5B", "#1B5E20"); ikon.text = "✅"
@@ -141,9 +156,10 @@ class UyariActivity : Activity() {
         /** Testler: kapanma suresi yerine hemen kontrol icin son acilan tur. */
         @Volatile var sonTur: String? = null
 
-        fun ac(ctx: Context, tur: String, ad: String) {
+        fun ac(ctx: Context, tur: String, ad: String, kart: String = "", tel: String = "") {
             sonTur = tur
             val i = Intent(ctx, UyariActivity::class.java).putExtra("tur", tur).putExtra("ad", ad)
+                .putExtra("kart", kart).putExtra("tel", tel)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             try { ctx.startActivity(i) } catch (e: Exception) { }
         }
