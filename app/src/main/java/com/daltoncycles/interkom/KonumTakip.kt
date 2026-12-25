@@ -24,6 +24,7 @@ object KonumTakip {
     private var yonetici: LocationManager? = null
 
     private var sonGps = 0L
+    private var uygulama: Context? = null
 
     private val dinleyici = LocationListener { l: Location ->
         // Hassas konum: GPS varken baz istasyonu / Wi-Fi konumu (kaba) kabul edilmez
@@ -31,6 +32,7 @@ object KonumTakip {
         if (l.provider == LocationManager.GPS_PROVIDER) sonGps = simdi
         else if (simdi - sonGps < 15_000) return@LocationListener
         benim.value = Nokta(l.latitude, l.longitude)
+        if (l.provider == LocationManager.GPS_PROVIDER) uygulama?.let { Benzin.konum(it, l) }
         if (l.hasSpeed()) {
             hizKmh = l.speed * 3.6f
             hizZamani = System.currentTimeMillis()
@@ -50,6 +52,7 @@ object KonumTakip {
         if (yonetici != null) return true
         val y = ctx.applicationContext.getSystemService(LocationManager::class.java) ?: return false
         yonetici = y
+        uygulama = ctx.applicationContext
         for (kaynak in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             try {
                 if (y.isProviderEnabled(kaynak)) {

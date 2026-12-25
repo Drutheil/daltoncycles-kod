@@ -151,6 +151,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var ortaAlan: FrameLayout
     internal var anaHarita: AnaHarita? = null
         private set
+    private var benzinDugme: TextView? = null
+    private var benzinKalan: TextView? = null
     private var yonDugme: FrameLayout? = null
     private fun yonIkonu() { (yonDugme?.getChildAt(0) as? ImageView)?.setImageResource(HaritaYonu.ikon(this)) }
     private var etkin = false
@@ -367,6 +369,16 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         sag.addView(hizYazi, LinearLayout.LayoutParams(SAR, SAR))
+        benzinDugme = yazi("", 13f, BEYAZ, kalin = true).apply {
+            tag = "benzinDugme"
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = basilir(kutu(Color.parseColor("#F2141417"), 16))
+            elevation = dp(4).toFloat()
+            setOnClickListener { benzinSor() }
+        }
+        benzinYaz()
+        sag.addView(benzinDugme, LinearLayout.LayoutParams(SAR, SAR).apply { topMargin = dp(10) })
         sag.addView(ikonDugme(R.drawable.i_konum, SARI, Color.parseColor("#F2141417"), 44) { anaHarita?.konumumaDon() }
             .apply { tag = "konumumaDon"; contentDescription = "Konumuma dön"; elevation = dp(4).toFloat() },
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(10) })
@@ -611,7 +623,7 @@ class MainActivity : ComponentActivity() {
                 launch { SesServisi.cikis.collect { if (it > acilis) finishAndRemoveTask() } }
                 launch {
                     while (true) {
-                        hizGoster(); radarGuncelle(); yolIzleyiciAyarla()
+                        hizGoster(); benzinYaz(); radarGuncelle(); yolIzleyiciAyarla()
                         val dd = SesServisi.durum.value
                         anaHarita?.kisileriGoster((if (dd.bagli) dd.kisiler else emptyList()) + RotaDeneme.kisiler.value)
                         anaHarita?.guncelle()
@@ -662,6 +674,27 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Alt sayfalar ----------
 
+    private fun benzinYaz() {
+        val acik = Benzin.acik(this)
+        val km = Benzin.kalanKm(this)
+        val az = km <= Benzin.sinirKm(Benzin.depoKm(this))
+        benzinDugme?.apply {
+            visibility = if (acik) View.VISIBLE else View.GONE
+            text = "⛽ $km km"
+            setTextColor(if (az) KIRMIZI else BEYAZ)
+        }
+        benzinKalan?.text = "Kalan yaklaşık $km km"
+    }
+
+    private fun benzinSor() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Depoyu doldurdun mu?")
+            .setMessage("Kalan yaklaşık ${Benzin.kalanKm(this)} km. \"Evet\" dersen sayaç ${Benzin.depoKm(this)} km'den başlar.")
+            .setPositiveButton("Evet, benzin aldım") { _, _ -> Benzin.dolduruldu(this); benzinYaz(); uyar("Sayaç sıfırlandı") }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
     private fun hizliSayfasi() = sayfa("Hızlı mesaj").apply {
         addView(yazi("Seçtiğin mesaj gruptaki herkesin kaskında okunur. Sürerken interkomun ileri tuşu mesaj seçer, geri tuşu gönderir.", 13f, SOLUK), olcu(DOLU, SAR, ust = 6))
         HizliMesaj.liste.forEachIndexed { i, m ->
@@ -708,6 +741,44 @@ class MainActivity : ComponentActivity() {
             "anaHaritaAcik", k.getBoolean(ANA_HARITA, true)) { a -> k.edit().putBoolean(ANA_HARITA, a).apply(); goster(SesServisi.durum.value) }, olcu(DOLU, SAR, ust = 12))
         addView(dugme("🗺  Rotalarım (favoriler ve geçmiş)", YUZEY, BEYAZ, 14f) { RotaIsleri.listeGoster(this@MainActivity, lifecycleScope) }
             .apply { tag = "rotalarim" }, olcu(DOLU, dp(48), ust = 12))
+
+        // Benzin ve sarj
+        addView(etiket("BENZİN VE ŞARJ"), olcu(DOLU, SAR, ust = 22))
+        val benzinKutu = dikey().apply { visibility = if (Benzin.acik(context)) View.VISIBLE else View.GONE }
+        addView(anahtarSatiri("Benzin takibi", "Gittiğin yolu sayar, benzin azalınca kaskta söyler. Yalnız sohbete bağlıyken ya da harita açıkken sayar.",
+            Benzin.ACIK, Benzin.acik(context)) { a ->
+            k.edit().putBoolean(Benzin.ACIK, a).apply()
+            benzinKutu.visibility = if (a) View.VISIBLE else View.GONE
+            benzinYaz()
+        }, olcu(DOLU, SAR, ust = 8))
+        val depoYazi = yazi("", 13f, BEYAZ)
+        fun depoYaz() { depoYazi.text = "Dolu depoyla yaklaşık ${Benzin.depoKm(this@MainActivity)} km gidiyorum" }
+        depoYaz()
+        benzinKutu.addView(depoYazi, olcu(DOLU, SAR, ust = 10))
+        benzinKutu.addView(android.widget.SeekBar(context).apply {
+            tag = "benzinDepo"
+            max = 45 // 50..500, 10'ar
+            progress = (Benzin.depoKm(context) - 50) / 10
+            progressTintList = ColorStateList.valueOf(SARI)
+            thumbTintList = ColorStateList.valueOf(SARI)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar?, d: Int, kullanici: Boolean) {
+                    k.edit().putInt(Benzin.DEPO_KM, 50 + d * 10).apply()
+                    depoYaz(); benzinYaz()
+                }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar?) {}
+            })
+        }, olcu(DOLU, SAR, ust = 4))
+        benzinKalan = yazi("", 12f, SOLUK)
+        benzinKutu.addView(benzinKalan, olcu(DOLU, SAR, ust = 4))
+        benzinKutu.addView(dugme("⛽  Benzin aldım", YUZEY2, BEYAZ, 15f) { benzinSor() }.apply { tag = "benzinAldim" }, olcu(DOLU, dp(46), ust = 8))
+        benzinKutu.addView(anahtarSatiri("Benzinim azalınca gruba da söyle", "Diğerlerinin kaskında adınla okunur",
+            Benzin.GRUBA, k.getBoolean(Benzin.GRUBA, false)) { a -> k.edit().putBoolean(Benzin.GRUBA, a).apply() }, olcu(DOLU, SAR, ust = 12))
+        addView(benzinKutu)
+        benzinYaz()
+        addView(anahtarSatiri("Şarjım azalınca gruba söyle", "Telefonun %15'in altına inince gruba haber verir; kaybolursan kaza sanmasınlar",
+            SesServisi.PIL_GRUBA, k.getBoolean(SesServisi.PIL_GRUBA, true)) { a -> k.edit().putBoolean(SesServisi.PIL_GRUBA, a).apply() }, olcu(DOLU, SAR, ust = 12))
 
         // Ses
         addView(etiket("SES"), olcu(DOLU, SAR, ust = 22))

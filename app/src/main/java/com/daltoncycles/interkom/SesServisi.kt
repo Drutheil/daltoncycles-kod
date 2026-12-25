@@ -1028,6 +1028,44 @@ class SesServisi : Service() {
         anons("Gönderildi: $metin")
     }
 
+    // ---------- Benzin ve sarj ----------
+
+    private fun benzinBak() {
+        val seviye = Benzin.yeniUyari(this)
+        if (seviye == 0) return
+        val km = Benzin.kalanKm(this)
+        anons(if (seviye == 2) "Benzin bitmek üzere, hemen benzin al" else "Benzin azalıyor, yaklaşık $km kilometre kaldı")
+        titret()
+        if (getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(Benzin.GRUBA, false)) {
+            yayinla(org.json.JSONObject().put("t", "benzin").put("km", km).toString())
+        }
+    }
+
+    private var pilUyarildi = false
+    private var pilZamani = 0L
+
+    /** Sarj %15'in altina inince bir kez gruba haber verilir; sarja takilinca ya da %20'yi gecince sifirlanir. */
+    private fun pilBak() {
+        val simdi = System.currentTimeMillis()
+        if (testPil == null && simdi - pilZamani < 30_000) return
+        pilZamani = simdi
+        val (yuzde, sarjda) = testPil?.let { it to false } ?: run {
+            val i = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+            val ust = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+            val y = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            if (y < 0 || ust <= 0) return
+            y * 100 / ust to (i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
+        if (sarjda || yuzde >= 20) { pilUyarildi = false; return }
+        if (yuzde >= 15 || pilUyarildi) return
+        if (!getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(PIL_GRUBA, true)) return
+        // Odada kimse yoksa bayrak kalkmaz: biri gelince haber verilir
+        if (oda?.remoteParticipants.isNullOrEmpty()) return
+        if (!yayinla(org.json.JSONObject().put("t", "pil").put("y", yuzde).toString())) return
+        pilUyarildi = true
+        anons("Telefonunun şarjı yüzde $yuzde, gruba haber verildi")
+    }
+
     private fun benLider(): Boolean {
         val r = rota.value
         return if (r != null) r.liderAd == benimAdim else giris is Giris.Yonetici
@@ -1113,6 +1151,20 @@ class SesServisi : Service() {
                 fisildayan.value = null
             }
             "yetisti" -> if (benLider()) anons("$ad gruba yetişti")
+            "benzin" -> {
+                val km = j.optInt("km").coerceIn(0, 999)
+                mesajEkle(GelenMesaj(ad, "⛽ Benzini azaldı (yaklaşık $km km)", System.currentTimeMillis()))
+                titret()
+                anons("$ad benzini azalıyor, yaklaşık $km kilometre kaldı")
+                saatBildirim(ad, "Benzini azaldı")
+            }
+            "pil" -> {
+                val y = j.optInt("y").coerceIn(0, 100)
+                mesajEkle(GelenMesaj(ad, "🔋 Telefonunun şarjı %$y", System.currentTimeMillis()))
+                titret()
+                anons("$ad telefonunun şarjı azaldı, yüzde $y. Haritadan kaybolabilir")
+                saatBildirim(ad, "Şarjı azaldı")
+            }
             "mola" -> {
                 mesajEkle(GelenMesaj(ad, "Mola verelim ☕", System.currentTimeMillis()))
                 titret()
@@ -1763,6 +1815,8 @@ class SesServisi : Service() {
                         Log.w("Daltoncycles", "konum gönderilemedi: $e")
                     }
                 }
+                benzinBak()
+                pilBak()
                 if (basladi && n != null && durum.value.bagli && simdi - sonGeride >= 2000) {
                     sonGeride = simdi
                     gerideBak(o, n, gk)
@@ -2108,6 +2162,9 @@ class SesServisi : Service() {
         const val FISILDA = "fisilda"
         const val FISILTI_BITIR = "fisilti_bitir"
         const val SES_ESITLE = "ses_esitle"
+        const val PIL_GRUBA = "pilGruba"
+        /** Cihaz testi icin sahte sarj yuzdesi. */
+        @Volatile var testPil: Int? = null
         const val HIZ_SES = "hiz_ses"
         const val HIZ_SES_EN = "hiz_ses_en"
         const val SAAT_BILDIRIM = "saat_bildirim"
