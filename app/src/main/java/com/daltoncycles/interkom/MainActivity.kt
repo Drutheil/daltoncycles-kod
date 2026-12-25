@@ -2749,13 +2749,22 @@ class MainActivity : ComponentActivity() {
         val k = getSharedPreferences(Giris.KAYIT, MODE_PRIVATE)
         val konumSor = !Rol.yolcuMu(this) && !k.getBoolean("konum_soruldu", false) &&
             !izinVar(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (konumSor) {
+        // "Yaklasik konum" verilmisse haritadaki yer yuzlerce metre sasar: hassas konumu bir kez daha iste
+        val yaklasik = !Rol.yolcuMu(this) && !izinVar(Manifest.permission.ACCESS_FINE_LOCATION) &&
+            izinVar(Manifest.permission.ACCESS_COARSE_LOCATION) && !hassasSoruldu
+        if (yaklasik) {
+            hassasSoruldu = true
+            Toast.makeText(this, "Haritada doğru görünmek için \"Hassas konum\"u seç", Toast.LENGTH_LONG).show()
+        }
+        if (konumSor || yaklasik) {
             k.edit().putBoolean("konum_soruldu", true).apply()
             izinler += Manifest.permission.ACCESS_FINE_LOCATION
             izinler += Manifest.permission.ACCESS_COARSE_LOCATION
         }
         if (izinler.all { izinVar(it) }) servisiBaslat() else izinIste.launch(izinler.toTypedArray())
     }
+
+    private var hassasSoruldu = false
 
     /** Arama kutusunun altindaki Ev / Is / son gidilen kisayollari. */
     private fun kisayollariYaz() {

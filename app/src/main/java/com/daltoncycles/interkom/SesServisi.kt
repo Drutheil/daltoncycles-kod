@@ -1855,7 +1855,7 @@ class SesServisi : Service() {
                 }
 
                 val n = KonumTakip.benim.value
-                if (basladi && n != null && durum.value.bagli && simdi - sonGonderim >= 2500) {
+                if (basladi && n != null && durum.value.bagli && simdi - sonGonderim >= (if ((KonumTakip.hizKmh ?: 0f) > 5f) 1000 else 2500)) {
                     sonGonderim = simdi
                     try {
                         o.localParticipant.publishData(Rota.konumMesaji(n.lat, n.lon, 0f, 0f, surum), DataPublishReliability.LOSSY, KONUM_KONUSU)
