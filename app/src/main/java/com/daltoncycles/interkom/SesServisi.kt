@@ -235,7 +235,7 @@ class SesServisi : Service() {
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben }
         val metin = when {
             !d.bagli -> d.mesaj
-            d.aramada -> "Telefon araması var, mikrofon beklemede"
+            d.aramada -> "Arama / başka uygulama: interkom beklemede"
             konusan != null -> "${konusan.ad} konuşuyor"
             d.sessiz -> "Mikrofonun kapalı, sadece dinliyorsun"
             else -> "Mikrofonun açık"
@@ -580,7 +580,7 @@ class SesServisi : Service() {
     private fun odaKur(): Room {
         gurultuAyarla(applicationContext)
         val guclu = applicationContext.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE).getBoolean(GUCLU_FILTRE, true)
-        return LiveKit.create(
+        val yeniOda = LiveKit.create(
             applicationContext,
             // Ses kalitesi: 48 kbps Opus (varsayilandan yuksek), RED: kayip pakette yedek gonderim (cizirti azalir),
             // DTX: susarken neredeyse veri harcamaz
@@ -591,6 +591,10 @@ class SesServisi : Service() {
             ),
             overrides = io.livekit.android.LiveKitOverrides(
                 audioOptions = io.livekit.android.AudioOptions(
+                    // Mikrofon ve ses kanali baska uygulamaya (arama, WhatsApp) tam birakilabilsin:
+                    // on isitma ve sessiz ses calma numarasi kapali
+                    disableAudioPrewarming = true,
+                    disableCommunicationModeWorkaround = true,
                     javaAudioDeviceModuleCustomizer = { b ->
                         if (guclu) b.setUseHardwareNoiseSuppressor(false)
                         // Dusuk gecikmeli ses cikisi (destekleyen telefonlarda)
@@ -600,7 +604,15 @@ class SesServisi : Service() {
                 ),
             ),
         )
+        (yeniOda.audioHandler as? io.livekit.android.audio.AudioSwitchHandler)?.registerOnAudioFocusChangeListener { odak ->
+            // Kisa sureli tam odak isteyen: arama, sesli mesaj. Navigasyon (kisik calma) sayilmaz.
+            if (odak == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) odakKaybi = true
+            if (odak == AudioManager.AUDIOFOCUS_GAIN) odakKaybi = false
+        }
+        return yeniOda
     }
+
+    @Volatile private var odakKaybi = false
 
     /**
      * Gelen ses tamponu en fazla ~0,5 sn birikebilsin (varsayilan 4 sn'ye kadar buyuyebiliyor),
@@ -1848,31 +1860,76 @@ class SesServisi : Service() {
         }
     }
 
-    /** Telefon aramasi sirasinda mikrofonu beklemeye alir, arama bitince yeniden acar. */
+    /**
+     * Telefon aramasi, WhatsApp aramasi / sesli mesaji gibi durumlarda mikrofonu ve ses kanalini
+     * tamamen birakir (yalnizca susturmak yetmiyor: diger uygulama ses alamiyordu), bitince geri alir.
+     */
     private suspend fun aramaIzle(o: Room, bitti: MutableStateFlow<Boolean>) {
         val ses = getSystemService(AudioManager::class.java)
-        var aramada = false
+        var beklemede = false
+        var cagri = false
+        var bosBaslangic = 0L
+        var baskaKayit = 0
+        var donusZamani = 0L
+        odakKaybi = false
+        if (durum.value.aramada) durum.value = durum.value.copy(aramada = false)
         while (!bitti.value) {
-            val simdi = ses.mode == AudioManager.MODE_IN_CALL || ses.mode == AudioManager.MODE_RINGTONE
-            if (simdi != aramada) {
-                aramada = simdi
-                Log.i("Daltoncycles", if (simdi) "arama basladi" else "arama bitti")
-                if (simdi) {
-                    durum.value = durum.value.copy(aramada = true, mesaj = "Telefon araması var, mikrofon beklemede")
+            val simdi = System.currentTimeMillis()
+            val mod = ses.mode
+            val telefon = mod == AudioManager.MODE_IN_CALL || mod == AudioManager.MODE_RINGTONE
+            // Kayit yapan mikrofonlar; beklemede degilken biri bizim
+            val kayit = ses.activeRecordingConfigurations.count { it.clientAudioSource in KAYIT_KAYNAKLARI }
+            if (!beklemede) {
+                baskaKayit = if (kayit >= 2 && simdi - donusZamani > 3000) baskaKayit + 1 else 0
+                if (telefon || odakKaybi || baskaKayit >= 2) {
+                    beklemede = true
+                    cagri = telefon
+                    bosBaslangic = 0L
+                    Log.i("Daltoncycles", "arama basladi (mod=$mod odak=$odakKaybi kayit=$kayit)")
+                    durum.value = durum.value.copy(aramada = true, mesaj = "Arama / başka uygulama: interkom beklemede")
                     mikrofonIsi?.join()
-                    mikUygula(o, false)
-                } else {
+                    sesiBirak(o)
+                }
+            } else {
+                // Beklerken odaya yeni gelenin sesi de acilmasin
+                sesiBirak(o)
+                if (mod != AudioManager.MODE_NORMAL) cagri = true
+                val bos = mod == AudioManager.MODE_NORMAL && kayit == 0
+                if (!bos) bosBaslangic = 0L else if (bosBaslangic == 0L) bosBaslangic = simdi
+                val gecen = if (bosBaslangic == 0L) 0L else simdi - bosBaslangic
+                // Sesli mesaj dinlenirken geri alma (mesaj kesilirdi); muzik calmaya devam ederse en fazla 1 dk bekle
+                if (gecen >= 2500 && (cagri || !ses.isMusicActive || gecen >= 60_000)) {
+                    beklemede = false
+                    odakKaybi = false
+                    baskaKayit = 0
+                    Log.i("Daltoncycles", "arama bitti")
+                    o.audioHandler.start()
+                    for (p in o.remoteParticipants.values) sesAbonelik(p, true)
                     durum.value = durum.value.copy(aramada = false, mesaj = "Bağlandı")
-                    // Arama sonrasi mikrofon bazen sessiz kalir: kapatip yeniden ac.
                     mikrofonIsi?.join()
                     uygulanan = null
-                    o.localParticipant.setMicrophoneEnabled(false)
-                    sonUygulama = System.currentTimeMillis()
                     mikUygula(o, !durum.value.sessiz)
+                    donusZamani = System.currentTimeMillis()
                     Log.i("Daltoncycles", "mikrofon yenilendi")
                 }
             }
-            delay(1000)
+            delay(500)
+        }
+    }
+
+    /** Mikrofon yayinini kaldirir (kayit durur), gelen sesleri ve ses kanalini kapatir. */
+    private fun sesiBirak(o: Room) {
+        (o.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? io.livekit.android.room.track.LocalTrack)
+            ?.let { o.localParticipant.unpublishTrack(it) }
+        uygulanan = false
+        for (p in o.remoteParticipants.values) sesAbonelik(p, false)
+        o.audioHandler.stop()
+    }
+
+    private fun sesAbonelik(p: Participant, ac: Boolean) {
+        for ((yayin, _) in p.audioTrackPublications) {
+            val uzak = yayin as? io.livekit.android.room.track.RemoteTrackPublication ?: continue
+            if (uzak.subscribed != ac) uzak.setSubscribed(ac)
         }
     }
 
@@ -2184,6 +2241,10 @@ class SesServisi : Service() {
         const val PIL_GRUBA = "pilGruba"
         /** Cihaz testi icin sahte sarj yuzdesi. */
         @Volatile var testPil: Int? = null
+        private val KAYIT_KAYNAKLARI = setOf(
+            android.media.MediaRecorder.AudioSource.DEFAULT, android.media.MediaRecorder.AudioSource.MIC,
+            android.media.MediaRecorder.AudioSource.CAMCORDER, android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        )
         const val HIZ_SES = "hiz_ses"
         const val HIZ_SES_EN = "hiz_ses_en"
         const val SAAT_BILDIRIM = "saat_bildirim"

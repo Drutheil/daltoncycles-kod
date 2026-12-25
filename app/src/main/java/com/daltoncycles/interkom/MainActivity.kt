@@ -1896,7 +1896,7 @@ class MainActivity : ComponentActivity() {
         val konusan = d.kisiler.firstOrNull { it.konusuyor && !it.ben } ?: d.kisiler.firstOrNull { it.konusuyor }
         buyukAd.text = when {
             hosgeldin -> ""
-            d.bagli && d.aramada -> "Telefon araması"
+            d.bagli && d.aramada -> "Beklemede"
             d.bagli && konusan != null -> konusan.ad
             d.bagli -> "${d.kisiler.size} kişi odada"
             d.acik -> "Bağlanıyor"
@@ -1905,7 +1905,7 @@ class MainActivity : ComponentActivity() {
         }
         durumYazi.text = when {
             hosgeldin -> ""
-            d.bagli && d.aramada -> "Mikrofon arama bitene kadar beklemede"
+            d.bagli && d.aramada -> "Arama ya da başka uygulama bitince kendiliğinden döner"
             d.bagli && konusan != null -> if (konusan.ben) "Seni herkes duyuyor" else "konuşuyor"
             d.bagli -> "Kimse konuşmuyor · konuşunca herkes duyar"
             d.acik -> d.mesaj
