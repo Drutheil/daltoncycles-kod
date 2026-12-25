@@ -695,6 +695,108 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private fun surusGoster(s: Motorum.Surus) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🏁 Sürüş özeti")
+            .setMessage(s.metni())
+            .setPositiveButton("Paylaş") { _, _ ->
+                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "🏍 Daltoncycles sürüşüm\n${s.metni()}")
+                startActivity(Intent.createChooser(i, "Sürüşü paylaş"))
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun parkGoster() {
+        val (n, _) = Motorum.park(this) ?: return uyar("Kayıtlı park yeri yok")
+        val yer = String.format(java.util.Locale.US, "%.6f,%.6f", n.lat, n.lon)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:$yer?q=$yer(Motorum)")))
+        } catch (e: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://maps.google.com/?q=$yer"))) }
+            catch (e2: Exception) { uyar("Harita uygulaması bulunamadı") }
+        }
+    }
+
+    /** Ayarlardaki "Motorum" ve "Acil bilgi karti" bolumleri. */
+    private fun motorumBolumu(govde: LinearLayout, k: android.content.SharedPreferences) = govde.run {
+        fun alan(ipucu: String, anahtar: String, tur: Int) = android.widget.EditText(this@MainActivity).apply {
+            tag = anahtar; hint = ipucu; setText(k.getString(anahtar, ""))
+            inputType = tur
+            setTextColor(BEYAZ); setHintTextColor(SOLUK); textSize = 16f
+            background = kutu(YUZEY2, 14); setPadding(dp(14), dp(12), dp(14), dp(12))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(t: android.text.Editable?) { k.edit().putString(anahtar, t.toString().trim()).apply() }
+                override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        addView(etiket("ACİL BİLGİ KARTI"), olcu(DOLU, SAR, ust = 22))
+        addView(yazi("Yalnız kaza uyarısında ya da SOS'a bastığında gruba gider.", 12f, SOLUK), olcu(DOLU, SAR, ust = 8))
+        val metin = android.text.InputType.TYPE_CLASS_TEXT
+        addView(alan("Kan grubun (örn. A Rh+)", Motorum.KAN, metin), olcu(DOLU, SAR, ust = 8))
+        addView(alan("Aranacak yakının (adı)", Motorum.YAKIN_AD, metin or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS), olcu(DOLU, SAR, ust = 8))
+        addView(alan("Yakınının telefonu", Motorum.YAKIN_TEL, android.text.InputType.TYPE_CLASS_PHONE), olcu(DOLU, SAR, ust = 8))
+
+        addView(etiket("MOTORUM"), olcu(DOLU, SAR, ust = 22))
+        // Park yeri
+        val parkYazi = yazi("", 12f, SOLUK)
+        fun parkYaz() {
+            parkYazi.text = Motorum.park(this@MainActivity)?.let {
+                "Park yeri kayıtlı: " + java.text.SimpleDateFormat("d MMMM HH:mm", java.util.Locale("tr")).format(java.util.Date(it.second))
+            } ?: "Park yeri yok. Sohbetten ayrılınca kendiliğinden kaydedilir."
+        }
+        parkYaz()
+        addView(dugme("📍  Motorum nerede?", YUZEY2, BEYAZ, 15f) { parkGoster() }.apply { tag = "parkGoster" }, olcu(DOLU, dp(46), ust = 8))
+        addView(dugme("Motoru buraya park ettim", YUZEY2, BEYAZ, 14f) {
+            val n = KonumTakip.benim.value
+            if (n == null) uyar("Konum henüz alınamadı") else { Motorum.parkKaydet(this@MainActivity, n); parkYaz(); uyar("Park yeri kaydedildi") }
+        }.apply { tag = "parkKaydet" }, olcu(DOLU, dp(42), ust = 6))
+        addView(parkYazi, olcu(DOLU, SAR, ust = 6))
+        // Surus ozeti
+        addView(dugme("🏁  Son sürüşümün özeti", YUZEY2, BEYAZ, 15f) {
+            Motorum.surus(this@MainActivity)?.let { surusGoster(it) } ?: uyar("Henüz sürüş kaydı yok")
+        }.apply { tag = "surusOzeti" }, olcu(DOLU, dp(46), ust = 12))
+        // Bakim
+        val bakimKutu = dikey()
+        fun bakimKur() {
+            bakimKutu.removeAllViews()
+            if (!Motorum.bakimAcik(this@MainActivity)) return
+            for (b in Motorum.Bakim.values()) {
+                val zincir = b == Motorum.Bakim.ZINCIR
+                val adim = if (zincir) 100 else 500
+                val enAz = if (zincir) 200 else 1000
+                val yazisi = yazi("", 13f, BEYAZ)
+                fun yaz() {
+                    val kalan = Motorum.kalan(this@MainActivity, b)
+                    yazisi.text = "${b.ad}: her ${Motorum.aralik(this@MainActivity, b)} km · " + if (kalan > 0) "$kalan km kaldı" else "zamanı geldi"
+                }
+                yaz()
+                bakimKutu.addView(yazisi, olcu(DOLU, SAR, ust = 10))
+                bakimKutu.addView(android.widget.SeekBar(this@MainActivity).apply {
+                    max = if (zincir) 18 else 28 // 200..2000 ve 1000..15000
+                    progress = (Motorum.aralik(context, b) - enAz) / adim
+                    progressTintList = ColorStateList.valueOf(SARI)
+                    thumbTintList = ColorStateList.valueOf(SARI)
+                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(sb: android.widget.SeekBar?, d: Int, kullanici: Boolean) {
+                            if (kullanici) { k.edit().putInt(b.anahtar, enAz + d * adim).apply(); yaz() }
+                        }
+                        override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                        override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+                    })
+                }, olcu(DOLU, SAR, ust = 4))
+                bakimKutu.addView(dugme("✓ ${b.ad} yaptım", YUZEY2, BEYAZ, 13f) {
+                    Motorum.yapildi(this@MainActivity, b); yaz(); uyar("Sayaç yeniden başladı")
+                }, olcu(DOLU, dp(40), ust = 4))
+            }
+        }
+        addView(anahtarSatiri("Bakım hatırlatma", "Zincir ve yağ vakti gelince kaskta söyler. Yalnız uygulamanın saydığı km'ye bakar.",
+            Motorum.BAKIM, Motorum.bakimAcik(context)) { a -> k.edit().putBoolean(Motorum.BAKIM, a).apply(); bakimKur() }, olcu(DOLU, SAR, ust = 14))
+        bakimKur()
+        addView(bakimKutu)
+    }
+
     private fun hizliSayfasi() = sayfa("Hızlı mesaj").apply {
         addView(yazi("Seçtiğin mesaj gruptaki herkesin kaskında okunur. Sürerken interkomun ileri tuşu mesaj seçer, geri tuşu gönderir.", 13f, SOLUK), olcu(DOLU, SAR, ust = 6))
         HizliMesaj.liste.forEachIndexed { i, m ->
@@ -779,6 +881,8 @@ class MainActivity : ComponentActivity() {
         benzinYaz()
         addView(anahtarSatiri("Şarjım azalınca gruba söyle", "Telefonun %15'in altına inince gruba haber verir; kaybolursan kaza sanmasınlar",
             SesServisi.PIL_GRUBA, k.getBoolean(SesServisi.PIL_GRUBA, true)) { a -> k.edit().putBoolean(SesServisi.PIL_GRUBA, a).apply() }, olcu(DOLU, SAR, ust = 12))
+
+        motorumBolumu(this, k)
 
         // Ses
         addView(etiket("SES"), olcu(DOLU, SAR, ust = 22))
@@ -2662,7 +2766,12 @@ class MainActivity : ComponentActivity() {
     // ---------- Baglanti ----------
 
     private fun baglanBasildi() {
-        if (SesServisi.durum.value.acik) return komut(SesServisi.AYRIL)
+        if (SesServisi.durum.value.acik) {
+            komut(SesServisi.AYRIL)
+            // Az once biten bir surus varsa ozetini goster
+            Motorum.surus(this)?.takeIf { it.km >= 1f && System.currentTimeMillis() - it.son < Motorum.YENI_SURUS_MS }?.let { surusGoster(it) }
+            return
+        }
         val g = giris() ?: return uyar("Önce daveti yapıştır")
         if (g is Giris.Yonetici && ad.deger().isEmpty()) {
             sayfaAc(ayarSayfa)

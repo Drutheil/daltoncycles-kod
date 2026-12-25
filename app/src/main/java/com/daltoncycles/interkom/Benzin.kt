@@ -38,10 +38,12 @@ object Benzin {
         val sn = (l.elapsedRealtimeNanos - o.elapsedRealtimeNanos) / 1e9
         if (m < 15f) return
         onceki = l
-        if (!acik(ctx) || Rol.yolcuMu(ctx)) return
+        if (Rol.yolcuMu(ctx)) return
         // 2 dakikadan uzun bosluk ya da imkansiz hiz: sayma
         if (sn <= 0 || sn > 120 || m / sn > 70) return
-        yolEkle(ctx, m)
+        val hiz = if (l.hasSpeed() && l.speed < 70f) l.speed * 3.6f else (m / sn * 3.6).toFloat()
+        Motorum.yol(ctx, m, (sn * 1000).toLong(), hiz)
+        if (acik(ctx)) yolEkle(ctx, m)
     }
 
     fun yolEkle(ctx: Context, metre: Float) {

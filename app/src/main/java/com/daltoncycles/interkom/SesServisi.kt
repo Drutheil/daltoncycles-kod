@@ -61,7 +61,8 @@ data class Konum(val ad: String, val nokta: Nokta, val hiz: Float, val zaman: Lo
 data class KazaDurumu(val kalan: Int, val gonderildi: Boolean, val prova: Boolean = false, val yardim: Boolean = false)
 
 /** Gruptan birinin kaza uyarisi. */
-data class AcilDurum(val ad: String, val nokta: Nokta?, val zaman: Long, val prova: Boolean = false, val yardim: Boolean = false)
+data class AcilDurum(val ad: String, val nokta: Nokta?, val zaman: Long, val prova: Boolean = false, val yardim: Boolean = false,
+    val kart: String = "", val yakinTel: String = "")
 
 data class GelenMesaj(val ad: String, val metin: String, val zaman: Long)
 
@@ -210,8 +211,12 @@ class SesServisi : Service() {
                 try { odaSesiniSil(Sesler.Olay.valueOf(a)) } catch (e: Exception) { }
             }
             ACIL_ONAY_SOR -> anons("Acil yardım için düğmeye tekrar bas")
-            CIKIS -> { cikis.value = System.currentTimeMillis(); bitir(); rotayiUnut() }
-            AYRIL -> { bitir(); rotayiUnut(gecis = intent.getBooleanExtra("gecis", false)) }
+            CIKIS -> { parkEt(); cikis.value = System.currentTimeMillis(); bitir(); rotayiUnut() }
+            AYRIL -> {
+                val gecis = intent.getBooleanExtra("gecis", false)
+                if (!gecis) parkEt()
+                bitir(); rotayiUnut(gecis = gecis)
+            }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
             HIZLI_SEC -> hizliSec()
             HIZLI_GONDER -> hizliGonder(seciliMesaj)
@@ -1040,6 +1045,12 @@ class SesServisi : Service() {
         anons("Gönderildi: $metin")
     }
 
+    /** Sohbetten cikilirken motorun durdugu yer (konum biliniyorsa). */
+    private fun parkEt() {
+        if (!durum.value.acik || Rol.yolcuMu(this)) return
+        KonumTakip.benim.value?.let { Motorum.parkKaydet(this, it) }
+    }
+
     // ---------- Benzin ve sarj ----------
 
     /** Gruba gidecek benzin haberi; baglanti zayifken kaybolmasin diye gidene kadar bekler. */
@@ -1552,7 +1563,7 @@ class SesServisi : Service() {
             }
         }
         // Gruba: baglanti varsa hemen, yoksa 10 dakika boyunca denemeye devam
-        val mesaj = KazaMesaji.json(benimAdim, n, kayitLink).toByteArray()
+        val mesaj = Motorum.kartEkle(this, KazaMesaji.json(benimAdim, n, kayitLink)).toByteArray()
         acilYayinla(mesaj, "kaza bildirildi")
     }
 
@@ -1572,7 +1583,7 @@ class SesServisi : Service() {
         UyariActivity.ac(this, "acil_ben", benimAdim)
         anons("Gruba acil yardım mesajı gitti")
         if (durum.value.sessiz) sessizDegistir()
-        val mesaj = KazaMesaji.yardim(benimAdim, KonumTakip.benim.value).toByteArray()
+        val mesaj = Motorum.kartEkle(this, KazaMesaji.yardim(benimAdim, KonumTakip.benim.value)).toByteArray()
         kapsam.launch { acilYayinla(mesaj, "acil yardım bildirildi") }
     }
 
@@ -1708,9 +1719,16 @@ class SesServisi : Service() {
                 val n = if (j.has("a")) Nokta(j.getDouble("a"), j.getDouble("o")) else null
                 val p = j.optInt("p") == 1
                 val y = j.optString("t") == "yardim"
-                acil.value = acil.value + (kimlik to AcilDurum(ad, n, System.currentTimeMillis(), p, y))
+                val kan = j.optString("kan").take(40)
+                val yakin = j.optString("yn").take(40)
+                val tel = j.optString("yt").filter { it.isDigit() || it == '+' }.take(20)
+                val kart = listOfNotNull(
+                    kan.takeIf { it.isNotEmpty() }?.let { "Kan grubu: $it" },
+                    (yakin + " " + tel).trim().takeIf { it.isNotEmpty() }?.let { "Yakını: $it" },
+                ).joinToString("\n")
+                acil.value = acil.value + (kimlik to AcilDurum(ad, n, System.currentTimeMillis(), p, y, kart, tel))
                 titret()
-                if (!p) UyariActivity.ac(this, if (y) "acil" else "kaza", ad)
+                if (!p) UyariActivity.ac(this, if (y) "acil" else "kaza", ad, kart, tel)
                 val baslik = when {
                     p -> "PROVA: $ad kaza provası yapıyor"
                     y -> "🆘 $ad acil yardım istiyor"
@@ -1725,9 +1743,11 @@ class SesServisi : Service() {
                 acilBildirim(
                     baslik,
                     (if (n != null) "Konumunu görmek için dokun." else "Konumu bilinmiyor.") +
-                        (if (j.has("k")) " Ses kaydı birkaç saniye içinde hazır olur." else ""),
+                        (if (j.has("k")) " Ses kaydı birkaç saniye içinde hazır olur." else "") +
+                        (if (kart.isNotEmpty()) "\n$kart" else ""),
                     iptal = false, kimlik = kimlik, nokta = n, kayit = j.optString("k").ifEmpty { null },
-                    tamEkran = if (p) null else Intent(this, UyariActivity::class.java).putExtra("tur", if (y) "acil" else "kaza").putExtra("ad", ad),
+                    tamEkran = if (p) null else Intent(this, UyariActivity::class.java).putExtra("tur", if (y) "acil" else "kaza").putExtra("ad", ad)
+                        .putExtra("kart", kart).putExtra("tel", tel),
                 )
             }
             "iyi" -> {
@@ -1846,6 +1866,7 @@ class SesServisi : Service() {
                         Log.w("Daltoncycles", "konum gönderilemedi: $e")
                     }
                 }
+                Motorum.bakimUyarisi(this)?.let { anons(it) }
                 benzinBak(o)
                 pilBak(o)
                 if (basladi && n != null && durum.value.bagli && simdi - sonGeride >= 2000) {
