@@ -82,7 +82,7 @@ class BenzinCihazTest {
             Thread.sleep(1500); cek("4-soru")
             ins.uiAutomation.executeShellCommand("input keyevent 4").close(); Thread.sleep(1500)
             Thread.sleep(8000)
-            e.onActivity { it.window.decorView.findViewWithTag<View>("ayarlar").performClick() }
+            e.onActivity { it.window.decorView.findViewWithTag<View>("menu-ayarlar").performClick() }
             Thread.sleep(1500)
             e.onActivity {
                 val v = it.window.decorView.findViewWithTag<View>(SesServisi.PIL_GRUBA)
