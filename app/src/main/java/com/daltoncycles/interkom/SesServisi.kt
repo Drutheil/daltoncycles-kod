@@ -1919,7 +1919,7 @@ class SesServisi : Service() {
 
     /** Mikrofon yayinini kaldirir (kayit durur), gelen sesleri ve ses kanalini kapatir. */
     private fun sesiBirak(o: Room) {
-        (o.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? io.livekit.android.room.track.LocalTrack)
+        (o.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? io.livekit.android.room.track.LocalAudioTrack)
             ?.let { o.localParticipant.unpublishTrack(it) }
         uygulanan = false
         for (p in o.remoteParticipants.values) sesAbonelik(p, false)
