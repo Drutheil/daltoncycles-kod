@@ -138,7 +138,7 @@ class MedyaServisi : MediaBrowserServiceCompat() {
         val baslik = when {
             !d.acik -> "Daltoncycles"
             !d.bagli -> d.mesaj
-            d.aramada -> "Telefon araması"
+            d.aramada -> "Beklemede"
             konusan != null -> "${konusan.ad} konuşuyor"
             else -> "Oda sessiz"
         }
