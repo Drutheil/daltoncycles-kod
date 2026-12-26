@@ -94,11 +94,10 @@ class MotorumCihazTest {
             Thread.sleep(2000); geri()
             ctx.startService(Intent(ctx, SesServisi::class.java).setAction(SesServisi.KAZA_IPTAL))
             Thread.sleep(5000)
-            // Ayril: surus ozeti + park yeri
+            // Ayril: surus ozeti
             e.onActivity { it.window.decorView.findViewWithTag<View>("baglan").performClick() }
             Thread.sleep(2500); cek("4-ozet")
             bekle("ayrilma") { !SesServisi.durum.value.acik }
-            bekle("park kaydi") { Motorum.park(ctx) != null }
         }
         ali.disconnect()
         k.edit().remove(Motorum.KAN).remove(Motorum.YAKIN_AD).remove(Motorum.YAKIN_TEL).commit()

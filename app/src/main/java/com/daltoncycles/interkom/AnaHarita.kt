@@ -145,6 +145,17 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         gCizim.sinirlaGit(g, l, (60 * yogunluk).toInt())
     }
 
+    private var parkIsareti: com.google.android.gms.maps.model.Marker? = null
+
+    /** Kayitli park yeri motosiklet isaretiyle. */
+    private fun parkCiz(g: com.google.android.gms.maps.GoogleMap) {
+        val n = Motorum.park(ctx)?.first
+        if (n == null) { parkIsareti?.remove(); parkIsareti = null; return }
+        val yer = com.google.android.gms.maps.model.LatLng(n.lat, n.lon)
+        val m = parkIsareti
+        if (m == null) parkIsareti = g.addMarker(ParkSimge.secenek(ctx, yer)) else m.position = yer
+    }
+
     private var navCizgi: com.google.android.gms.maps.model.Polyline? = null
     private var navCizgiPlan: Navigasyon.Plan? = null
 
@@ -183,6 +194,7 @@ class AnaHarita(private val ctx: Context, @Suppress("UNUSED_PARAMETER") kayit: B
         gSon = simdi
         gCizim.yon = HaritaYonu.gidis()
         gCizim.guncelle(g)
+        parkCiz(g)
         if (navCiz(g, simdi)) return
         if (simdi - elleOynandi < 20_000) return
         val deneme = RotaDeneme.calisiyor.value

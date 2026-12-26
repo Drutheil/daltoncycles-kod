@@ -52,6 +52,8 @@ object Motorum {
     fun parkKaydet(ctx: Context, n: Nokta, simdi: Long = System.currentTimeMillis()) =
         k(ctx).edit().putString("park", "${n.lat},${n.lon},$simdi").apply()
 
+    fun parkSil(ctx: Context) = k(ctx).edit().remove("park").apply()
+
     fun park(ctx: Context): Pair<Nokta, Long>? = k(ctx).getString("park", null)?.split(",")?.let { p ->
         val lat = p.getOrNull(0)?.toDoubleOrNull() ?: return null
         val lon = p.getOrNull(1)?.toDoubleOrNull() ?: return null

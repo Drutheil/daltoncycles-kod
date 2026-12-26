@@ -211,10 +211,9 @@ class SesServisi : Service() {
                 try { odaSesiniSil(Sesler.Olay.valueOf(a)) } catch (e: Exception) { }
             }
             ACIL_ONAY_SOR -> anons("Acil yardım için düğmeye tekrar bas")
-            CIKIS -> { parkEt(); cikis.value = System.currentTimeMillis(); bitir(); rotayiUnut() }
+            CIKIS -> { cikis.value = System.currentTimeMillis(); bitir(); rotayiUnut() }
             AYRIL -> {
                 val gecis = intent.getBooleanExtra("gecis", false)
-                if (!gecis) parkEt()
                 bitir(); rotayiUnut(gecis = gecis)
             }
             HIZLI -> hizliGonder(intent.getIntExtra("i", -1))
@@ -1045,12 +1044,6 @@ class SesServisi : Service() {
         anons("Gönderildi: $metin")
     }
 
-    /** Sohbetten cikilirken motorun durdugu yer (konum biliniyorsa). */
-    private fun parkEt() {
-        if (!durum.value.acik || Rol.yolcuMu(this)) return
-        KonumTakip.benim.value?.let { Motorum.parkKaydet(this, it) }
-    }
-
     // ---------- Benzin ve sarj ----------
 
     /** Gruba gidecek benzin haberi; baglanti zayifken kaybolmasin diye gidene kadar bekler. */
@@ -1810,6 +1803,7 @@ class SesServisi : Service() {
      */
     private suspend fun konumIzle(o: Room) {
         var basladi = false
+        var parkSilindi = false
         var sonGonderim = 0L
         var sonGeride = 0L
         var surum = 0L
@@ -1822,6 +1816,8 @@ class SesServisi : Service() {
             // Mikrofon ve ses kanali oturana kadar bekle (ayni anda baslatmak WebRTC'yi zorluyor).
             delay(5000)
             while (true) {
+                // Odaya yeniden baglanildi: motor artik park halinde degil
+                if (!parkSilindi && durum.value.bagli) { parkSilindi = true; Motorum.parkSil(this) }
                 val yolcu = Rol.yolcuMu(this)
                 val paylas = !yolcuMu() && KonumTakip.izinVar(this)
                 if (paylas && !basladi) basladi = KonumTakip.baslat(applicationContext)
