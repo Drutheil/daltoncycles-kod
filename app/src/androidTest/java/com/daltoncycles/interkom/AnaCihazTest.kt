@@ -48,6 +48,8 @@ class AnaCihazTest {
     }
     private fun yaziVar(y: String) = ins.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(y)?.isNotEmpty() == true
 
+    private fun adim(a: String) { android.util.Log.i("Daltoncycles", "ADIM $a") }
+
     @Test fun anaEkran() {
         val k = ctx.getSharedPreferences(Giris.KAYIT, Context.MODE_PRIVATE)
         Adres.otomatikAyarla(ctx, false); YoneticiGiris.ayarla(ctx, true)
@@ -82,13 +84,14 @@ class AnaCihazTest {
             bekle("park silindi", 30) { Motorum.park(ctx) == null }
             bekle("SOS gorunur", 90) { gorunur("acilYardim") && gorunur("cikis") }
             Thread.sleep(3000); cek("3-odada")
-            bas("cikis")
+            adim("kapat"); bas("cikis")
             bekle("onay", 15) { yaziVar("Odadan ve programdan çıkılacaktır.") }
-            dokun("Tamam")
+            adim("tamam"); dokun("Tamam")
             bekle("park sorusu", 20) { yaziVar("park konumu") }
             Thread.sleep(5000); cek("4-park")
-            dokun("Evet")
+            adim("evet"); dokun("Evet")
             bekle("cikis", 40) { !SesServisi.durum.value.acik }
+            adim("cikti")
         }
         assertTrue("park kaydedildi", Motorum.park(ctx) != null)
         Motorum.parkSil(ctx)

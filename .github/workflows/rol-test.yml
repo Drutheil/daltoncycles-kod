@@ -35,7 +35,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: adb emu geo fix 29.0 41.0; adb shell pm disable-user --user 0 com.google.android.apps.maps; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.AnaCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; for i in 1-motorum 2-hatirlatma 3-odada 4-park; do adb pull /data/local/tmp/an-$i.png; done; find app/build/outputs/androidTest-results -name "*.xml" -exec grep -A8 "<failure" {} +; adb logcat -d -s Daltoncycles AndroidRuntime TestRunner | tail -60
+          script: adb emu geo fix 29.0 41.0; adb shell pm disable-user --user 0 com.google.android.apps.maps; gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.daltoncycles.interkom.AnaCihazTest && echo "SONUC GECTI" || echo "SONUC KALDI"; for i in 1-motorum 2-hatirlatma 3-odada 4-park; do adb pull /data/local/tmp/an-$i.png; done; find app/build/outputs/androidTest-results -name "*.xml" -exec grep -A8 "<failure" {} +; echo KAYIT-BASI; adb logcat -d -b crash | head -150; adb logcat -d | grep -E "ADIM |FATAL|Fatal signal| F DEBUG|libc |ANR in|has died|Force finishing|Killing .*daltoncycles|TestRunner|lowmemorykiller" | head -200
       - if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "ekran-an-${{ github.run_number }}" an-*.png --prerelease --title ekran --notes gecici
