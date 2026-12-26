@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var guncelleme: TextView
     private lateinit var yorunge: Yorunge
     private lateinit var karsilama: LinearLayout
+    private lateinit var anaGiris: LinearLayout
+    private lateinit var kapatDugme: TextView
+    private var davetIste = false
     private lateinit var buyukAd: TextView
     private lateinit var sunucuDurum: TextView
     private lateinit var durumYazi: TextView
@@ -466,7 +469,6 @@ class MainActivity : ComponentActivity() {
         cipSatir.addView(odaCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
         rolCip = cip("", "rolCip") { rolUygula(!Rol.yolcuMu(this)) }.apply { visibility = View.GONE }
         cipSatir.addView(rolCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
-        cipSatir.addView(cip("⏻  Kapat", "cikis") { cikisBasildi() }, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         panel.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cipSatir) }, olcu(DOLU, SAR, ust = 12))
 
         rotaBaslaDugme = yazi("🏁  ROTAYA BAŞLA", 17f, KOYU, kalin = true).apply {
@@ -495,6 +497,33 @@ class MainActivity : ComponentActivity() {
         ana.addView(panel, FrameLayout.LayoutParams(DOLU, SAR, Gravity.BOTTOM).apply { bottomMargin = dp(ALT_MENU) })
         altPanel = panel
 
+        // ---- Acilis ekrani: interkom ve "Motorum nerede" ----
+        anaGiris = dikey().apply {
+            tag = "anaGiris"
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        anaGiris.addView(dikey().apply {
+            tag = "anaInterkom"
+            gravity = Gravity.CENTER
+            contentDescription = "Daltoncycle İnterkom"
+            background = basilir(daire(SARI))
+            elevation = dp(10).toFloat()
+            isClickable = true
+            addView(View(this@MainActivity).apply { background = getDrawable(R.drawable.i_mik); backgroundTintList = ColorStateList.valueOf(KOYU) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(yazi("Daltoncycle\nİnterkom", 20f, KOYU, kalin = true).apply { gravity = Gravity.CENTER }, olcu(DOLU, SAR, ust = 8))
+            setOnClickListener {
+                if (giris() == null) { davetIste = true; goster(SesServisi.durum.value) } else baglanBasildi()
+            }
+        }, LinearLayout.LayoutParams(dp(180), dp(180)))
+        anaGiris.addView(yazi("🏍  Motorum Nerede", 16f, BEYAZ, kalin = true).apply {
+            tag = "anaMotorum"
+            gravity = Gravity.CENTER
+            background = basilir(kutu(Color.parseColor("#F2141417"), 99))
+            elevation = dp(8).toFloat()
+            setOnClickListener { parkGoster() }
+        }, LinearLayout.LayoutParams(dp(220), dp(52)).apply { topMargin = dp(16) })
+        ana.addView(anaGiris, FrameLayout.LayoutParams(SAR, SAR, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(ALT_MENU + 28) })
+
         // ---- SOS: sol altta, panelin ustunde ----
         sosDugme = yazi("SOS", 15f, BEYAZ, kalin = true).apply {
             tag = "acilYardim"
@@ -506,12 +535,16 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { acilYardimBasildi() }
         }
         ana.addView(sosDugme, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(14) })
-        panel.addOnLayoutChangeListener { v, _, ust1, _, alt1, _, _, _, _ ->
-            (sosDugme.layoutParams as FrameLayout.LayoutParams).let { lp ->
-                val istenen = (alt1 - ust1) + dp(ALT_MENU) + dp(14)
-                if (lp.bottomMargin != istenen) { lp.bottomMargin = istenen; sosDugme.post { sosDugme.layoutParams = lp } }
-            }
+        // Kapat: SOS'un hemen altinda, her zaman ayni yerde
+        kapatDugme = yazi("Kapat", 13f, BEYAZ, kalin = true).apply {
+            tag = "cikis"
+            gravity = Gravity.CENTER
+            background = basilir(kutu(Color.parseColor("#F2141417"), 99, KIRMIZI))
+            elevation = dp(8).toFloat()
+            setOnClickListener { cikisBasildi() }
         }
+        ana.addView(kapatDugme, FrameLayout.LayoutParams(dp(60), dp(42), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(14) })
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> kapatYerlestir() }
         // Alt sayfalar
         perde = View(this).apply {
             setBackgroundColor(Color.parseColor("#99000000"))
@@ -611,7 +644,7 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (acikSayfa != null) sayfaKapat() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                if (acikSayfa != null) sayfaKapat() else if (davetIste) { davetIste = false; goster(SesServisi.durum.value) } else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
 
@@ -623,6 +656,7 @@ class MainActivity : ComponentActivity() {
                 launch { SesServisi.cikis.collect { if (it > acilis) finishAndRemoveTask() } }
                 launch {
                     while (true) {
+                        if (basladi && !konumBende) konumBende = KonumTakip.baslat(this@MainActivity)
                         hizGoster(); benzinYaz(); radarGuncelle(); yolIzleyiciAyarla()
                         val dd = SesServisi.durum.value
                         anaHarita?.kisileriGoster((if (dd.bagli) dd.kisiler else emptyList()) + RotaDeneme.kisiler.value)
@@ -707,16 +741,7 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
-    private fun parkGoster() {
-        val (n, _) = Motorum.park(this) ?: return uyar("Kayıtlı park yeri yok")
-        val yer = String.format(java.util.Locale.US, "%.6f,%.6f", n.lat, n.lon)
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:$yer?q=$yer(Motorum)")))
-        } catch (e: Exception) {
-            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://maps.google.com/?q=$yer"))) }
-            catch (e2: Exception) { uyar("Harita uygulaması bulunamadı") }
-        }
-    }
+    private fun parkGoster() { startActivity(Intent(this, ParkActivity::class.java)) }
 
     /** Ayarlardaki "Motorum" ve "Acil bilgi karti" bolumleri. */
     private fun motorumBolumu(govde: LinearLayout, k: android.content.SharedPreferences) = govde.run {
@@ -744,7 +769,7 @@ class MainActivity : ComponentActivity() {
         fun parkYaz() {
             parkYazi.text = Motorum.park(this@MainActivity)?.let {
                 "Park yeri kayıtlı: " + java.text.SimpleDateFormat("d MMMM HH:mm", java.util.Locale("tr")).format(java.util.Date(it.second))
-            } ?: "Park yeri yok. Sohbetten ayrılınca kendiliğinden kaydedilir."
+            } ?: "Park yeri yok. Kapat'a basınca sorulur."
         }
         parkYaz()
         addView(dugme("📍  Motorum nerede?", YUZEY2, BEYAZ, 15f) { parkGoster() }.apply { tag = "parkGoster" }, olcu(DOLU, dp(46), ust = 8))
@@ -1236,7 +1261,37 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    /** Kapat alt panelin (varsa) hemen ustunde, SOS de Kapat'in ustunde durur. */
+    private fun kapatYerlestir() {
+        val alt = (if (altPanel.visibility == View.VISIBLE) altPanel.height else 0) + dp(ALT_MENU) + dp(12)
+        for ((v, istenen) in listOf(kapatDugme to alt, sosDugme to alt + dp(52))) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            if (lp.bottomMargin != istenen) { lp.bottomMargin = istenen; v.post { v.layoutParams = lp } }
+        }
+    }
+
     private fun cikisBasildi() {
+        android.app.AlertDialog.Builder(this)
+            .setMessage("Odadan ve programdan çıkılacaktır.")
+            .setPositiveButton("Tamam") { _, _ -> parkSorVeCik() }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun parkSorVeCik() {
+        val n = KonumTakip.benim.value
+        // Odada degilken kayitli bir park yeri varsa sorma: yuruyorken eski yerin ustune yazilmasin
+        val sor = n != null && !Rol.yolcuMu(this) && (SesServisi.durum.value.acik || Motorum.park(this) == null)
+        if (!sor) return cik()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🏍 Park yeri")
+            .setMessage("Motorun park konumu işaretlensin mi?")
+            .setPositiveButton("Evet") { _, _ -> Motorum.parkKaydet(this, n!!); cik() }
+            .setNegativeButton("Hayır") { _, _ -> cik() }
+            .show()
+    }
+
+    private fun cik() {
         try {
             startService(Intent(this, SesServisi::class.java).setAction(SesServisi.CIKIS))
         } catch (e: Exception) { }
@@ -1918,9 +1973,13 @@ class MainActivity : ComponentActivity() {
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
-        karsilama.visibility = if (hosgeldin) View.VISIBLE else View.GONE
+        // Davet ekrani yalniz interkom tusuna basilinca acilir; uygulama sade ana ekranla baslar
+        if (!hosgeldin) davetIste = false
+        val davetEkrani = hosgeldin && davetIste
+        karsilama.visibility = if (davetEkrani) View.VISIBLE else View.GONE
+        anaGiris.visibility = if (!d.acik && !davetEkrani) View.VISIBLE else View.GONE
         // Bagliyken ortada surus haritasi (ayarlardan kapatilabilir)
-        val haritaGoster = !hosgeldin && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
+        val haritaGoster = !davetEkrani && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
         if (haritaGoster && anaHarita == null) {
             anaHarita = try {
                 AnaHarita(this, null).also { h ->
@@ -1941,15 +2000,21 @@ class MainActivity : ComponentActivity() {
         }
         if (haritaGoster != sonHaritaGoster) { sonHaritaGoster = haritaGoster; android.util.Log.i("Daltoncycles", "ana harita: ${if (haritaGoster) "açık" else "kapalı"} (acik=${d.acik}, hosgeldin=$hosgeldin)") }
         val haritada = haritaGoster && anaHarita != null
-        yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
+        yorunge.visibility = if (!d.acik || haritada) View.INVISIBLE else View.VISIBLE
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
         anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
         val yolcu = Rol.yolcuMu(this)
         rolCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         rolCip.text = if (yolcu) "👤  Yolcu  ⇄" else "🏍  Sürücü  ⇄"
         aramaKutusu.visibility = View.GONE // arama kaldirildi: rota Google/Yandex linkinden
-        altPanel.visibility = if (hosgeldin) View.GONE else View.VISIBLE
-        sagKatman.visibility = if (haritada) View.VISIBLE else View.GONE
+        altPanel.visibility = if (d.acik) View.VISIBLE else View.GONE
+        sagKatman.visibility = if (haritada && d.acik) View.VISIBLE else View.GONE
+        // Ana ekranda alt menu sade: grup yalniz odadayken
+        for ((ad, ik, y) in menuOgeleri) {
+            if (ad == "grup") (ik.parent.parent as View).visibility = if (d.acik) View.VISIBLE else View.GONE
+            if (ad == "sohbet") y.text = if (d.acik) "Harita" else "Ana ekran"
+        }
+        kapatDugme.post { kapatYerlestir() }
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
         kisiCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         val rotaVar = SesServisi.rota.value != null

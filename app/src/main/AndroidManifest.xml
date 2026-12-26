@@ -34,6 +34,7 @@
             android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true"
             android:taskAffinity="" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity android:name=".HaritaActivity" android:exported="false" android:screenOrientation="unspecified" />
+        <activity android:name=".ParkActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
