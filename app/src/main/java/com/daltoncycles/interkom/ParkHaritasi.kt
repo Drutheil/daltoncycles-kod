@@ -113,17 +113,29 @@ class ParkActivity : ComponentActivity() {
         } else (motor ?: ben)?.let { g.moveCamera(CameraUpdateFactory.newLatLngZoom(it, 17f)) }
     }
 
-    /** Google Haritalar yaya tarifi (oradan Live View acilabilir); yoksa tarayici ya da baska harita. */
+    /** Google Haritalar yaya tarifi (oradan Live View acilabilir); telefonda yoksa indirmesini hatirlatir. */
     private fun git(n: Nokta) {
         val yer = String.format(java.util.Locale.US, "%.6f,%.6f", n.lat, n.lon)
-        val yollar = listOf(
-            Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$yer&mode=w")).setPackage("com.google.android.apps.maps"),
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$yer&travelmode=walking")),
-            Intent(Intent.ACTION_VIEW, Uri.parse("geo:$yer?q=$yer(Motorum)")),
-        )
-        for (i in yollar) try { startActivity(i); return } catch (e: Exception) { }
-        Toast.makeText(this, "Harita uygulaması bulunamadı", Toast.LENGTH_LONG).show()
+        val harita = "com.google.android.apps.maps"
+        if (ac(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$yer&mode=w")).setPackage(harita))) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Google Haritalar gerekli")
+            .setMessage("Telefonunda Google Haritalar yok ya da kapalı. Lütfen buradan indir; yürüme tarifi ve Live View onunla çalışır.")
+            .setPositiveButton("İndir") { _, _ ->
+                if (!ac(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$harita"))) &&
+                    !ac(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$harita")))
+                ) Toast.makeText(this, "Play Store açılamadı", Toast.LENGTH_LONG).show()
+            }
+            .setNeutralButton("Tarayıcıda aç") { _, _ ->
+                if (!ac(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$yer&travelmode=walking"))) &&
+                    !ac(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$yer?q=$yer(Motorum)")))
+                ) Toast.makeText(this, "Harita uygulaması bulunamadı", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
     }
+
+    private fun ac(i: Intent): Boolean = try { startActivity(i); true } catch (e: Exception) { false }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun kutu(renk: String) = GradientDrawable().apply { setColor(Color.parseColor(renk)); cornerRadius = dp(99).toFloat() }
