@@ -66,26 +66,28 @@ class AnaCihazTest {
                 return g
             }
             fun bas(etiket: String) = e.onActivity { it.window.decorView.findViewWithTag<View>(etiket).performClick() }
-            assertTrue("ana ekran", gorunur("anaInterkom") && gorunur("anaMotorum") && gorunur("cikis"))
-            assertTrue("sade", !gorunur("altPanel") && !gorunur("menu-grup"))
-            cek("1-ana")
-            bas("anaMotorum"); Thread.sleep(8000); cek("2-motorum")
+            fun hal() = listOf("secimPerde", "altPanel", "acilYardim", "cikis", "menu-grup").joinToString { "$it=${gorunur(it)}" } + " " + SesServisi.durum.value
+            cek("1-secim")
+            assertTrue("secim ekrani: ${hal()}", gorunur("secimPerde") && gorunur("secInterkom") && gorunur("secMotorum"))
+            bas("secMotorum"); Thread.sleep(20000); cek("2-motorum")
             assertTrue("park ekrani", yaziVar("Git  (yürüyerek)"))
-            dokun("Geri"); Thread.sleep(1500)
-            bas("cikis"); Thread.sleep(1500); cek("3-onay")
-            assertTrue("onay yazisi", yaziVar("Odadan ve programdan çıkılacaktır."))
-            dokun("Vazgeç"); Thread.sleep(1500)
-            assertTrue("vazgec: ekranda kal", gorunur("anaInterkom"))
-            bas("anaInterkom")
+            dokun("Geri"); Thread.sleep(2000)
+            bas("secInterkom"); Thread.sleep(8000); cek("3-interkom")
+            assertTrue("interkom ekrani: ${hal()}", !gorunur("secimPerde") && gorunur("altPanel") && gorunur("cikis"))
+            assertTrue("odaya kendiliginden girmedi", !SesServisi.durum.value.acik)
+            bas("baglan")
             bekle("baglanma", 40) { SesServisi.durum.value.bagli }
             bekle("park silindi", 25) { Motorum.park(ctx) == null }
-            Thread.sleep(3000)
-            assertTrue("odada", gorunur("altPanel") && gorunur("acilYardim") && gorunur("cikis") && !gorunur("anaInterkom"))
-            cek("4-odada")
-            bas("cikis"); dokun("Tamam"); Thread.sleep(1500); cek("5-park")
+            Thread.sleep(8000); cek("4-odada")
+            val odada = hal()
+            bas("cikis"); Thread.sleep(3000); cek("5-onay")
+            assertTrue("onay yazisi", yaziVar("Odadan ve programdan çıkılacaktır."))
+            dokun("Tamam"); Thread.sleep(3000); cek("6-park")
             assertTrue("park sorusu", yaziVar("park konumu"))
             dokun("Evet")
             bekle("cikis") { !SesServisi.durum.value.acik }
+            // Odadaki tuslar en sonda denetlenir: biri eksikse diger adimlar yine denenmis olur
+            assertTrue("odada: $odada", odada.startsWith("secimPerde=false, altPanel=true, acilYardim=true, cikis=true"))
         }
         assertTrue("park kaydedildi", Motorum.park(ctx) != null)
         Motorum.parkSil(ctx)

@@ -77,9 +77,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var guncelleme: TextView
     private lateinit var yorunge: Yorunge
     private lateinit var karsilama: LinearLayout
-    private lateinit var anaGiris: LinearLayout
+    private lateinit var secimPerde: LinearLayout
     private lateinit var kapatDugme: TextView
-    private var davetIste = false
     private lateinit var buyukAd: TextView
     private lateinit var sunucuDurum: TextView
     private lateinit var durumYazi: TextView
@@ -469,6 +468,7 @@ class MainActivity : ComponentActivity() {
         cipSatir.addView(odaCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
         rolCip = cip("", "rolCip") { rolUygula(!Rol.yolcuMu(this)) }.apply { visibility = View.GONE }
         cipSatir.addView(rolCip, 0, LinearLayout.LayoutParams(SAR, SAR).apply { marginEnd = dp(8) })
+        cipSatir.addView(cip("🏍  Motorum Nerede", "motorumCip") { parkGoster() }, LinearLayout.LayoutParams(SAR, SAR).apply { marginStart = dp(8) })
         panel.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cipSatir) }, olcu(DOLU, SAR, ust = 12))
 
         rotaBaslaDugme = yazi("🏁  ROTAYA BAŞLA", 17f, KOYU, kalin = true).apply {
@@ -496,33 +496,6 @@ class MainActivity : ComponentActivity() {
         panel.addView(trafikYazi, olcu(DOLU, SAR, ust = 8))
         ana.addView(panel, FrameLayout.LayoutParams(DOLU, SAR, Gravity.BOTTOM).apply { bottomMargin = dp(ALT_MENU) })
         altPanel = panel
-
-        // ---- Acilis ekrani: interkom ve "Motorum nerede" ----
-        anaGiris = dikey().apply {
-            tag = "anaGiris"
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        anaGiris.addView(dikey().apply {
-            tag = "anaInterkom"
-            gravity = Gravity.CENTER
-            contentDescription = "Daltoncycle İnterkom"
-            background = basilir(daire(SARI))
-            elevation = dp(10).toFloat()
-            isClickable = true
-            addView(View(this@MainActivity).apply { background = getDrawable(R.drawable.i_mik); backgroundTintList = ColorStateList.valueOf(KOYU) }, LinearLayout.LayoutParams(dp(40), dp(40)))
-            addView(yazi("Daltoncycle\nİnterkom", 20f, KOYU, kalin = true).apply { gravity = Gravity.CENTER }, olcu(DOLU, SAR, ust = 8))
-            setOnClickListener {
-                if (giris() == null) { davetIste = true; goster(SesServisi.durum.value) } else baglanBasildi()
-            }
-        }, LinearLayout.LayoutParams(dp(180), dp(180)))
-        anaGiris.addView(yazi("🏍  Motorum Nerede", 16f, BEYAZ, kalin = true).apply {
-            tag = "anaMotorum"
-            gravity = Gravity.CENTER
-            background = basilir(kutu(Color.parseColor("#F2141417"), 99))
-            elevation = dp(8).toFloat()
-            setOnClickListener { parkGoster() }
-        }, LinearLayout.LayoutParams(dp(220), dp(52)).apply { topMargin = dp(16) })
-        ana.addView(anaGiris, FrameLayout.LayoutParams(SAR, SAR, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(ALT_MENU + 28) })
 
         // ---- SOS: sol altta, panelin ustunde ----
         sosDugme = yazi("SOS", 15f, BEYAZ, kalin = true).apply {
@@ -567,6 +540,30 @@ class MainActivity : ComponentActivity() {
             kok.addView(kaydir, FrameLayout.LayoutParams(DOLU, SAR, Gravity.BOTTOM).apply { topMargin = dp(56); bottomMargin = dp(ALT_MENU) })
         }
         kok.addView(altMenuKur(), FrameLayout.LayoutParams(DOLU, dp(ALT_MENU), Gravity.BOTTOM))
+        // Acilis gorselinden sonraki secim: interkom ya da "Motorum nerede"
+        secimPerde = dikey().apply {
+            tag = "secimPerde"
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            setBackgroundColor(ZEMIN)
+            isClickable = true
+            elevation = dp(16).toFloat()
+            visibility = View.GONE
+        }
+        secimPerde.addView(View(this).apply { background = getDrawable(R.drawable.ikon) }, LinearLayout.LayoutParams(dp(96), dp(96)))
+        secimPerde.addView(yazi("Daltoncycles", 26f, BEYAZ, kalin = true).apply { gravity = Gravity.CENTER }, olcu(DOLU, SAR, ust = 16))
+        fun secenek(m: String, etiket: String, zemin: Int, renk: Int, tikla: () -> Unit) = yazi(m, 20f, renk, kalin = true).apply {
+            tag = etiket
+            gravity = Gravity.CENTER
+            background = basilir(kutu(zemin, 28))
+            setOnClickListener { tikla() }
+        }
+        secimPerde.addView(secenek("🎧  Daltoncycle İnterkom", "secInterkom", SARI, KOYU) { secimPerde.visibility = View.GONE }, olcu(DOLU, dp(96), ust = 48))
+        secimPerde.addView(secenek("🏍  Motorum Nerede", "secMotorum", YUZEY2, BEYAZ) { parkGoster() }, olcu(DOLU, dp(96), ust = 16))
+        kok.addView(secimPerde, FrameLayout.LayoutParams(DOLU, DOLU))
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN && !intent.hasExtra("sekme") && !SesServisi.durum.value.acik) {
+            secimPerde.visibility = View.VISIBLE
+        }
         // Kaza geri sayimi: tam ekran kirmizi perde
         kazaPerde = LinearLayout(this).apply {
             tag = "kazaPerde"
@@ -644,7 +641,7 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (acikSayfa != null) sayfaKapat() else if (davetIste) { davetIste = false; goster(SesServisi.durum.value) } else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                if (acikSayfa != null) sayfaKapat() else if (secimPerde.visibility != View.VISIBLE && !SesServisi.durum.value.acik) { secimPerde.visibility = View.VISIBLE } else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
 
@@ -1973,13 +1970,10 @@ class MainActivity : ComponentActivity() {
         aileGoster()
         asistanGoster()
         val hosgeldin = g == null && !d.acik
-        // Davet ekrani yalniz interkom tusuna basilinca acilir; uygulama sade ana ekranla baslar
-        if (!hosgeldin) davetIste = false
-        val davetEkrani = hosgeldin && davetIste
-        karsilama.visibility = if (davetEkrani) View.VISIBLE else View.GONE
-        anaGiris.visibility = if (!d.acik && !davetEkrani) View.VISIBLE else View.GONE
+        karsilama.visibility = if (hosgeldin) View.VISIBLE else View.GONE
+        if (d.acik) secimPerde.visibility = View.GONE
         // Bagliyken ortada surus haritasi (ayarlardan kapatilabilir)
-        val haritaGoster = !davetEkrani && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
+        val haritaGoster = !hosgeldin && getSharedPreferences(Giris.KAYIT, MODE_PRIVATE).getBoolean(ANA_HARITA, true)
         if (haritaGoster && anaHarita == null) {
             anaHarita = try {
                 AnaHarita(this, null).also { h ->
@@ -2000,19 +1994,18 @@ class MainActivity : ComponentActivity() {
         }
         if (haritaGoster != sonHaritaGoster) { sonHaritaGoster = haritaGoster; android.util.Log.i("Daltoncycles", "ana harita: ${if (haritaGoster) "açık" else "kapalı"} (acik=${d.acik}, hosgeldin=$hosgeldin)") }
         val haritada = haritaGoster && anaHarita != null
-        yorunge.visibility = if (!d.acik || haritada) View.INVISIBLE else View.VISIBLE
+        yorunge.visibility = if (hosgeldin || haritada) View.INVISIBLE else View.VISIBLE
         // Surus gorunumu: bagliyken kisiler haritanin altinda yan yana; buyuk yazi kuculur, harita buyur
         anaHarita?.kisileriGoster((if (d.bagli) d.kisiler else emptyList()) + RotaDeneme.kisiler.value)
         val yolcu = Rol.yolcuMu(this)
         rolCip.visibility = if (d.acik) View.VISIBLE else View.GONE
         rolCip.text = if (yolcu) "👤  Yolcu  ⇄" else "🏍  Sürücü  ⇄"
         aramaKutusu.visibility = View.GONE // arama kaldirildi: rota Google/Yandex linkinden
-        altPanel.visibility = if (d.acik) View.VISIBLE else View.GONE
+        altPanel.visibility = if (hosgeldin) View.GONE else View.VISIBLE
         sagKatman.visibility = if (haritada && d.acik) View.VISIBLE else View.GONE
         // Ana ekranda alt menu sade: grup yalniz odadayken
         for ((ad, ik, y) in menuOgeleri) {
             if (ad == "grup") (ik.parent.parent as View).visibility = if (d.acik) View.VISIBLE else View.GONE
-            if (ad == "sohbet") y.text = if (d.acik) "Harita" else "Ana ekran"
         }
         kapatDugme.post { kapatYerlestir() }
         sosDugme.visibility = if (d.bagli && !yolcu && !hosgeldin) View.VISIBLE else View.GONE
