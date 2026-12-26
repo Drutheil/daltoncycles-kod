@@ -11,11 +11,16 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
@@ -71,6 +76,31 @@ class ParkActivity : ComponentActivity() {
         kok.addView(bilgi, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(14) })
 
         val alt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (park != null) {
+            val mesafe = yazi("Mesafe hesaplanıyor…", 17f, Color.WHITE).apply { tag = "parkMesafe"; background = kutu("#F2141417") }
+            alt.addView(mesafe, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    KonumTakip.benim.collect { ben -> if (ben != null) mesafe.text = mesafeYazisi(ben, park.first) }
+                }
+            }
+            val not = yazi("", 15f, Color.WHITE).apply { tag = "parkNotu"; background = kutu("#F2141417") }
+            fun notYaz() {
+                val m = Motorum.parkNotu(this@ParkActivity)
+                not.text = if (m.isEmpty()) "✏️  Park notu ekle" else "📝  $m"
+            }
+            notYaz()
+            not.setOnClickListener {
+                val kutucuk = EditText(this).apply { hint = "Örn. Otopark B2, mavi kolon"; setText(Motorum.parkNotu(this@ParkActivity)) }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Park notu")
+                    .setView(FrameLayout(this).apply { setPadding(dp(20), 0, dp(20), 0); addView(kutucuk) })
+                    .setPositiveButton("Kaydet") { _, _ -> Motorum.parkNotuYaz(this, kutucuk.text.toString()); notYaz() }
+                    .setNegativeButton("Vazgeç", null)
+                    .show()
+            }
+            alt.addView(not, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
+        }
         val dugme = yazi(if (park == null) "Buraya park ettim" else "Git  (yürüyerek)", 20f, Color.parseColor("#0E0F14")).apply {
             tag = if (park == null) "parkBuraya" else "parkGit"
             background = kutu("#FFC93C")
@@ -94,7 +124,7 @@ class ParkActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     private fun hazirla(g: GoogleMap, park: Nokta?) {
         try { g.setMapStyle(MapStyleOptions.loadRawResourceStyle(this, R.raw.harita_koyu)) } catch (e: Throwable) {}
-        g.setPadding(0, dp(60), 0, dp(130))
+        g.setPadding(0, dp(60), 0, dp(240))
         g.uiSettings.isMapToolbarEnabled = false
         if (KonumTakip.izinVar(this)) g.isMyLocationEnabled = true // canli mavi nokta
         val ben = KonumTakip.benim.value?.let { LatLng(it.lat, it.lon) }
@@ -136,6 +166,16 @@ class ParkActivity : ComponentActivity() {
     }
 
     private fun ac(i: Intent): Boolean = try { startActivity(i); true } catch (e: Exception) { false }
+
+    /** Kus ucusu mesafe; yurume suresi yaklasik (dakikada 75 m). */
+    private fun mesafeYazisi(ben: Nokta, motor: Nokta): String {
+        val s = FloatArray(1)
+        android.location.Location.distanceBetween(ben.lat, ben.lon, motor.lat, motor.lon, s)
+        val m = s[0]
+        if (m < 30f) return "Motorunun yanındasın"
+        val uzak = if (m < 1000f) "${(m / 10).toInt() * 10} m" else "%.1f km".format(java.util.Locale("tr"), m / 1000f)
+        return "Motorun $uzak uzakta · yürüyerek ${kotlin.math.ceil(m / 75f).toInt()} dk"
+    }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun kutu(renk: String) = GradientDrawable().apply { setColor(Color.parseColor(renk)); cornerRadius = dp(99).toFloat() }

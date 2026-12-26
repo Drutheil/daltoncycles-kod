@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
@@ -68,28 +69,44 @@ class AnaCihazTest {
                 return g
             }
             fun bas(etiket: String) = e.onActivity { it.window.decorView.findViewWithTag<View>(etiket).performClick() }
-            // Motorum Nerede -> Git: telefonda Google Haritalar yok (testte kapatildi) -> hatirlatma
-            bas("secMotorum")
-            bekle("park ekrani", 40) { yaziVar("Git  (yürüyerek)") }
-            Thread.sleep(25000); cek("1-motorum")
-            dokun("Git  (yürüyerek)")
-            bekle("harita hatirlatmasi", 20) { yaziVar("Google Haritalar gerekli") }
-            Thread.sleep(5000); cek("2-hatirlatma")
-            dokun("Vazgeç"); Thread.sleep(2000)
+            // Motorum Nerede: mesafe ve park notu
+            adim("motorum"); bas("secMotorum")
+            bekle("mesafe", 60) { yaziVar("uzakta") }
+            dokun("✏️  Park notu ekle")
+            bekle("not penceresi", 15) { yaziVar("Park notu") }
+            bekle("not yazildi", 15) {
+                fun bul(n: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+                    if (n == null) return null
+                    if (n.isEditable) return n
+                    for (i in 0 until n.childCount) bul(n.getChild(i))?.let { return it }
+                    return null
+                }
+                val b = Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Otopark B2, mavi kolon") }
+                bul(ins.uiAutomation.rootInActiveWindow)?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, b) == true
+            }
+            dokun("Kaydet")
+            bekle("not gorunur", 15) { yaziVar("mavi kolon") }
+            Thread.sleep(20000); cek("1-motorum")
             dokun("Geri"); Thread.sleep(3000)
-            // Odaya gir, Kapat -> Tamam -> park sorusu -> Evet
-            bas("secInterkom"); Thread.sleep(3000)
+            // Odadan ayril -> "park ettin mi" -> Hayir
+            adim("ayril"); bas("secInterkom"); Thread.sleep(3000)
             bas("baglan")
-            bekle("baglanma", 60) { SesServisi.durum.value.bagli }
+            bekle("SOS gorunur", 120) { gorunur("acilYardim") }
+            bas("baglan")
+            bekle("ayrilinca soru", 20) { yaziVar("park ettin mi") }
+            Thread.sleep(5000); cek("2-ayril")
+            dokun("Hayır")
+            bekle("ayrildi", 30) { !SesServisi.durum.value.acik }
+            assertNull("Hayir: kaydetmemeli", Motorum.park(ctx))
+            Thread.sleep(4000)
+            // Tekrar baglan -> Kapat -> "Park ettim, kapat"
+            adim("kapat"); bas("baglan")
+            bekle("SOS gorunur 2", 120) { gorunur("acilYardim") }
             bekle("park silindi", 30) { Motorum.park(ctx) == null }
-            bekle("SOS gorunur", 90) { gorunur("acilYardim") && gorunur("cikis") }
-            Thread.sleep(3000); cek("3-odada")
-            adim("kapat"); bas("cikis")
-            bekle("onay", 15) { yaziVar("Odadan ve programdan çıkılacaktır.") }
-            adim("tamam"); dokun("Tamam")
-            bekle("park sorusu", 20) { yaziVar("park konumu") }
-            Thread.sleep(5000); cek("4-park")
-            adim("evet"); dokun("Evet")
+            bas("cikis")
+            bekle("tek pencere", 20) { yaziVar("Sadece kapat") }
+            Thread.sleep(5000); cek("3-kapat")
+            dokun("Park ettim, kapat")
             bekle("cikis", 40) { !SesServisi.durum.value.acik }
             adim("cikti")
         }
