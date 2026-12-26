@@ -1267,24 +1267,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Tek pencere: park yerini kaydetmek anlamliysa "Park ettim, kapat" / "Sadece kapat" / "Vazgec". */
     private fun cikisBasildi() {
-        android.app.AlertDialog.Builder(this)
-            .setMessage("Odadan ve programdan çıkılacaktır.")
-            .setPositiveButton("Tamam") { _, _ -> parkSorVeCik() }
-            .setNegativeButton("Vazgeç", null)
-            .show()
-    }
-
-    private fun parkSorVeCik() {
         val n = KonumTakip.benim.value
         // Odada degilken kayitli bir park yeri varsa sorma: yuruyorken eski yerin ustune yazilmasin
         val sor = n != null && !Rol.yolcuMu(this) && (SesServisi.durum.value.acik || Motorum.park(this) == null)
-        if (!sor) return cik()
+        val p = android.app.AlertDialog.Builder(this)
+            .setMessage("Odadan ve programdan çıkılacaktır.")
+            .setNegativeButton("Vazgeç", null)
+        if (sor) {
+            p.setPositiveButton("Park ettim, kapat") { _, _ -> Motorum.parkKaydet(this, n!!); cik() }
+                .setNeutralButton("Sadece kapat") { _, _ -> cik() }
+        } else p.setPositiveButton("Tamam") { _, _ -> cik() }
+        p.show()
+    }
+
+    /** Odadan ayrilinca: motoru park ettiyse unutmasin. Sonra (varsa) surus ozeti. */
+    private fun ayrilincaSor(sorulsun: Boolean) {
+        fun ozet() {
+            Motorum.surus(this)?.takeIf { it.km >= 1f && System.currentTimeMillis() - it.son < Motorum.YENI_SURUS_MS }?.let { surusGoster(it) }
+        }
+        val n = KonumTakip.benim.value
+        if (!sorulsun || n == null || Rol.yolcuMu(this)) return ozet()
         android.app.AlertDialog.Builder(this)
             .setTitle("🏍 Park yeri")
-            .setMessage("Motorun park konumu işaretlensin mi?")
-            .setPositiveButton("Evet") { _, _ -> Motorum.parkKaydet(this, n!!); cik() }
-            .setNegativeButton("Hayır") { _, _ -> cik() }
+            .setMessage("Motoru park ettin mi? Yeri kaydedilsin.")
+            .setPositiveButton("Evet, kaydet") { _, _ -> Motorum.parkKaydet(this, n); uyar("Park yeri kaydedildi") }
+            .setNegativeButton("Hayır", null)
+            .setOnDismissListener { ozet() }
             .show()
     }
 
@@ -2787,9 +2797,9 @@ class MainActivity : ComponentActivity() {
 
     private fun baglanBasildi() {
         if (SesServisi.durum.value.acik) {
+            val bagliydi = SesServisi.durum.value.bagli
             komut(SesServisi.AYRIL)
-            // Az once biten bir surus varsa ozetini goster
-            Motorum.surus(this)?.takeIf { it.km >= 1f && System.currentTimeMillis() - it.son < Motorum.YENI_SURUS_MS }?.let { surusGoster(it) }
+            ayrilincaSor(bagliydi)
             return
         }
         val g = giris() ?: return uyar("Önce daveti yapıştır")

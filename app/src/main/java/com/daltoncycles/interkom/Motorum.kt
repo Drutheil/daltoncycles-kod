@@ -50,9 +50,12 @@ object Motorum {
     // ---------- Park yeri ----------
 
     fun parkKaydet(ctx: Context, n: Nokta, simdi: Long = System.currentTimeMillis()) =
-        k(ctx).edit().putString("park", "${n.lat},${n.lon},$simdi").apply()
+        k(ctx).edit().putString("park", "${n.lat},${n.lon},$simdi").remove("parkNotu").apply()
 
-    fun parkSil(ctx: Context) = k(ctx).edit().remove("park").apply()
+    fun parkSil(ctx: Context) = k(ctx).edit().remove("park").remove("parkNotu").apply()
+
+    fun parkNotu(ctx: Context) = k(ctx).getString("parkNotu", "").orEmpty()
+    fun parkNotuYaz(ctx: Context, n: String) = k(ctx).edit().putString("parkNotu", n.trim().take(80)).apply()
 
     fun park(ctx: Context): Pair<Nokta, Long>? = k(ctx).getString("park", null)?.split(",")?.let { p ->
         val lat = p.getOrNull(0)?.toDoubleOrNull() ?: return null
