@@ -9,8 +9,8 @@ android {
         applicationId = "com.daltoncycles.interkom"
         minSdk = 26
         targetSdk = if (project.hasProperty("play")) 36 else 34
-        versionCode = 90
-        versionName = "2.72"
+        versionCode = 91
+        versionName = "2.73"
         // Google Maps anahtari: ortam degiskeni, -PMAPS_KEY ya da depodaki maps.key dosyasi. Yoksa eski harita (MapLibre) kullanilir.
         val haritaAnahtari = (System.getenv("MAPS_KEY") ?: (project.findProperty("MAPS_KEY") as String?)
             ?: file("maps.key").takeIf { it.exists() }?.readText()).orEmpty().trim()
@@ -49,6 +49,7 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
     implementation("org.maplibre.gl:android-sdk:11.8.0")
     implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("com.google.android.play:app-update:2.1.0")
     implementation("io.livekit:livekit-android:2.31.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
