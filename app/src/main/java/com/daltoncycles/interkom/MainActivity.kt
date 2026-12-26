@@ -1274,11 +1274,11 @@ class MainActivity : ComponentActivity() {
         val sor = n != null && !Rol.yolcuMu(this) && (SesServisi.durum.value.acik || Motorum.park(this) == null)
         val p = android.app.AlertDialog.Builder(this)
             .setMessage("Odadan ve programdan çıkılacaktır.")
-            .setNegativeButton("Vazgeç", null)
         if (sor) {
             p.setPositiveButton("Park ettim, kapat") { _, _ -> Motorum.parkKaydet(this, n!!); cik() }
-                .setNeutralButton("Sadece kapat") { _, _ -> cik() }
-        } else p.setPositiveButton("Tamam") { _, _ -> cik() }
+                .setNegativeButton("Sadece kapat") { _, _ -> cik() }
+                .setNeutralButton("Vazgeç", null)
+        } else p.setPositiveButton("Tamam") { _, _ -> cik() }.setNegativeButton("Vazgeç", null)
         p.show()
     }
 
